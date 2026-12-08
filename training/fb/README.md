@@ -8,7 +8,7 @@ uses the learned head on the same 47 held-out frames every 50k updates.
 ## Prepare
 
 Use Linux, CUDA 13 and the [enjade nedo branch](https://github.com/HaizhouZ/enjade/tree/nedo)
-at commit 6fd1c251b311a5124ed8a67322bcc866349a3979. Follow its docs/build.md
+at commit 6e24f50fd49d4968d869edd75363fff3b6a934a3. Follow its docs/build.md
 developer build with Ninja and the separate CuTe build interpreter. The training
 allocator depends on this version of enjade. Use the default build/cmake and
 build/native paths. The runtime here used PyTorch 2.14.1+cu130 with Triton.
