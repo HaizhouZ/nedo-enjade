@@ -11,12 +11,12 @@ def _pair_tensor(items, device) -> torch.Tensor:
     return torch.tensor(items, dtype=torch.long, device=device).reshape(-1, 2)
 
 
-def mesh_topology(faces: torch.Tensor):
+def mesh_topology(faces: torch.Tensor, *, allow_nonmanifold: bool = False):
     adjacent = defaultdict(list)
     for face_id, (a, b, c) in enumerate(faces.detach().cpu().tolist()):
         for first, second in ((a, b), (b, c), (c, a)):
             adjacent[tuple(sorted((first, second)))].append(face_id)
-    if any(len(pair) > 2 for pair in adjacent.values()):
+    if not allow_nonmanifold and any(len(pair) > 2 for pair in adjacent.values()):
         raise ValueError("cloth edges must belong to at most two triangles")
     hinges = [(edge, pair) for edge, pair in adjacent.items() if len(pair) == 2]
     edges = _pair_tensor(sorted(adjacent), faces.device)

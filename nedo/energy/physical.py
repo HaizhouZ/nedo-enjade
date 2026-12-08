@@ -174,38 +174,56 @@ class Energy:
                     elastic_count,
                     inputs=[x, faces, dm, area, hinges, bending_weight, material.tri_ke, bulk, slope, grad_arg],
                 )
-            if cloth_pairs is not None and cloth_k != 0.0:
-                counts = self._empty_counts if pair_counts is None else pair_counts
-                vt_cap = len(cloth_pairs.vertex_ids)
-                ee_cap = len(cloth_pairs.edge_a)
-                if vt_cap or ee_cap:
-                    fs_wp = self._face_spheres_wp if vt_cap else self._empty_spheres
-                    es_wp = self._edge_spheres_wp if ee_cap else self._empty_spheres
-                    prim_dim = max(len(model.faces) if vt_cap else 0, len(model.edges) if ee_cap else 0)
-                    self.launcher.launch(
-                        build_primitive_spheres, prim_dim, inputs=[x, faces, edges, fs_wp, es_wp],
-                    )
-                if vt_cap:
-                    stride = min(vt_cap, self.contact_launch_size)
-                    self.launcher.launch(
-                        cloth_vt_gradient,
-                        stride,
-                        inputs=[
-                            x, previous, faces, fs_wp,
-                            cloth_pairs.vertex_ids, cloth_pairs.face_ids,
-                            config.cloth_contact_radius, cloth_k, cloth_friction, epsilon, counts, stride, grad_arg,
-                        ],
-                    )
-                if ee_cap:
-                    stride = min(ee_cap, self.contact_launch_size)
-                    self.launcher.launch(
-                        cloth_ee_gradient,
-                        stride,
-                        inputs=[
-                            x, previous, edges, es_wp,
-                            cloth_pairs.edge_a, cloth_pairs.edge_b,
-                            config.cloth_contact_radius, cloth_k, cloth_friction, epsilon,
-                            self.solver_config.edge_eps, counts, stride, grad_arg,
-                        ],
-                    )
+            self._add_self_contact(candidate, current, gradient, cloth_pairs, cloth_k,
+                                   cloth_friction, epsilon, pair_counts)
         return gradient
+
+    def add_self_contact(self, candidate, current, gradient, pairs):
+        """Accumulate the self-contact gradient onto an existing base gradient."""
+        model = self.model
+        config, material = model.config, model.material
+        friction = material.friction if material.cloth_friction is None else material.cloth_friction
+        with wp.ScopedStream(warp_stream(candidate.device), sync_enter=False, sync_exit=False):
+            self._add_self_contact(candidate, current, gradient, pairs,
+                                   config.cloth_contact_stiffness, friction, config.friction_eps * config.dt, None)
+
+    def _add_self_contact(self, candidate, current, gradient, cloth_pairs, cloth_k,
+                          cloth_friction, epsilon, pair_counts):
+        if cloth_pairs is None or cloth_k == 0.0:
+            return
+        model, config = self.model, self.model.config
+        _, faces, _, _, _, _, edges = self.static
+        x, previous, grad_arg = (candidate, wp.vec3), (current, wp.vec3), (gradient, wp.vec3)
+        counts = self._empty_counts if pair_counts is None else pair_counts
+        vt_cap = len(cloth_pairs.vertex_ids)
+        ee_cap = len(cloth_pairs.edge_a)
+        if vt_cap or ee_cap:
+            fs_wp = self._face_spheres_wp if vt_cap else self._empty_spheres
+            es_wp = self._edge_spheres_wp if ee_cap else self._empty_spheres
+            prim_dim = max(len(model.faces) if vt_cap else 0, len(model.edges) if ee_cap else 0)
+            self.launcher.launch(
+                build_primitive_spheres, prim_dim, inputs=[x, faces, edges, fs_wp, es_wp],
+            )
+        if vt_cap:
+            stride = min(vt_cap, self.contact_launch_size)
+            self.launcher.launch(
+                cloth_vt_gradient,
+                stride,
+                inputs=[
+                    x, previous, faces, fs_wp,
+                    cloth_pairs.vertex_ids, cloth_pairs.face_ids,
+                    config.cloth_contact_radius, cloth_k, cloth_friction, epsilon, counts, stride, grad_arg,
+                ],
+            )
+        if ee_cap:
+            stride = min(ee_cap, self.contact_launch_size)
+            self.launcher.launch(
+                cloth_ee_gradient,
+                stride,
+                inputs=[
+                    x, previous, edges, es_wp,
+                    cloth_pairs.edge_a, cloth_pairs.edge_b,
+                    config.cloth_contact_radius, cloth_k, cloth_friction, epsilon,
+                    self.solver_config.edge_eps, counts, stride, grad_arg,
+                ],
+            )

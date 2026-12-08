@@ -5,3 +5,11 @@ __pycache__/
 outputs/
 .cache/
 .DS_Store
+
+.enjade-training/
+wandb/
+.env
+*.npz
+*.zip
+
+data-fb/

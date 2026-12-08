@@ -275,8 +275,9 @@ def query_components(candidate, body_next, body_current, shapes, shape_count, ma
 class BodyContactQuery:
     """Closest-point signed-distance queries against a (possibly multi-component) collider mesh."""
 
-    def __init__(self, faces):
+    def __init__(self, faces, *, bvh_leaf_size=None):
         wp.init()
+        self.bvh_leaf_size = bvh_leaf_size
         device = faces.device
         self.faces = faces.to(dtype=torch.int32).contiguous().clone()
         self._faces_wp = from_torch(self.faces)
@@ -346,10 +347,10 @@ class BodyContactQuery:
             self.points = body.contiguous().clone()
             points_wp = from_torch(self.points, dtype=wp.vec3)
             if merged or len(self.components) == 1:
-                self.mesh = wp.Mesh(points=points_wp, indices=from_torch(self.indices))
+                self.mesh = wp.Mesh(points=points_wp, indices=from_torch(self.indices), bvh_leaf_size=self.bvh_leaf_size)
             if len(self.components) > 1:
                 for comp_faces, indices in zip(self.components, self.component_indices):
-                    mesh = wp.Mesh(points=points_wp, indices=from_torch(indices))
+                    mesh = wp.Mesh(points=points_wp, indices=from_torch(indices), bvh_leaf_size=self.bvh_leaf_size)
                     self.component_meshes.append(mesh)
                     shape = BodyShape()
                     shape.mesh = mesh.id
@@ -361,7 +362,7 @@ class BodyContactQuery:
             points_wp = from_torch(self.points, dtype=wp.vec3)
             if merged:
                 if self.mesh is None:
-                    self.mesh = wp.Mesh(points=points_wp, indices=from_torch(self.indices))
+                    self.mesh = wp.Mesh(points=points_wp, indices=from_torch(self.indices), bvh_leaf_size=self.bvh_leaf_size)
                 else:
                     self.mesh.refit()
             self._refit_components(dev)

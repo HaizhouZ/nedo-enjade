@@ -68,7 +68,7 @@ class Control:
 class History:
     last_gradient: torch.Tensor
     last_update: torch.Tensor
-    log_scale: torch.Tensor
+    log_scale: torch.Tensor | None
 
     @classmethod
     def zeros(cls, like: torch.Tensor, initial_scale: float = 1e-4) -> "History":
@@ -77,11 +77,11 @@ class History:
 
     def detach(self) -> "History":
         return History(self.last_gradient.detach(), self.last_update.detach(),
-                       self.log_scale.detach())
+                       self.log_scale.detach() if self.log_scale is not None else None)
 
     def clone(self) -> "History":
         return History(self.last_gradient.clone(), self.last_update.clone(),
-                       self.log_scale.clone())
+                       self.log_scale.clone() if self.log_scale is not None else None)
 
 
 @dataclass(frozen=True)

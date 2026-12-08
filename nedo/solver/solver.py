@@ -22,7 +22,8 @@ class StepResult:
 class Solver:
     """Time-stepper optimizing the incremental potential with a learned graph optimizer."""
 
-    def __init__(self, model, network, body_faces, *, config=None, prescribe_pins=False):
+    def __init__(self, model, network, body_faces, *, config=None, prescribe_pins=False,
+                 graph=None, detector=None, body_query=None, energy=None):
         self.model = model
         self.network = network
         self.pin_indices = model.pinned.nonzero().flatten()
@@ -32,20 +33,28 @@ class Solver:
         self._fused_cache = None
         self.iteration_graph = None
         volumetric = model.tets is not None
-        base_energy = Energy(model, self.config)
-        self.energy = TetEnergy(base_energy) if volumetric else base_energy
-        self.detector = SurfaceDetector(model, self.config) if volumetric else Detector(model, self.config)
-        self.body_query = BodyContactQuery(body_faces) if len(body_faces) else None
+        if energy is None:
+            base_energy = Energy(model, self.config)
+            energy = TetEnergy(base_energy) if volumetric else base_energy
+        self.energy = energy
+        self.detector = detector
+        if self.detector is None:
+            detector_type = SurfaceDetector if volumetric else Detector
+            self.detector = detector_type(model, self.config)
+        self.body_query = body_query
+        if self.body_query is None and len(body_faces):
+            self.body_query = BodyContactQuery(body_faces)
         self._empty_pairs = ContactPairs(
             *(torch.empty(0, dtype=torch.int32, device=model.rest.device) for _ in range(4))
         )
 
-        loops = torch.arange(len(model.rest), device=model.rest.device).expand(2, -1)
-        graph_edges = model.edges if model.graph_edges is None else model.graph_edges
-        edges = torch.cat((graph_edges.T, graph_edges.T.flip(0), loops), dim=1)
-        self.graph = MeshGraph.build(edges, len(model.rest))
+        if graph is None:
+            loops = torch.arange(len(model.rest), device=model.rest.device).expand(2, -1)
+            graph_edges = model.edges if model.graph_edges is None else model.graph_edges
+            edges = torch.cat((graph_edges.T, graph_edges.T.flip(0), loops), dim=1)
+            graph = MeshGraph.build(edges, len(model.rest))
+        self.graph = graph
 
-        self.inference_network()
         if self.config.dat:
             self.dat = DAT(model, query_radius=self.config.query_radius, gamma=self.config.dat_gamma)
         else:
@@ -88,7 +97,7 @@ class Solver:
         return self._fused_cache[1]
 
     @torch.no_grad()
-    def prepare(self, state: State, control: Control):
+    def prepare(self, state: State, control: Control, *, detect_contacts=None):
         if control.attachment_targets is not None and isinstance(self.energy, StitchEnergy):
             self.energy.targets = control.attachment_targets
         if self.prescribe_pins and self.has_pins:
@@ -104,7 +113,8 @@ class Solver:
             if self.model.config.cloth_contact_stiffness == 0.0:
                 state.collision_snapshot = ContactSnapshot(state.inertial.detach(), self._empty_pairs)
             else:
-                state.collision_snapshot = self.detect(state.inertial)
+                state.collision_snapshot = (self.detect(state.inertial) if detect_contacts is None
+                                            else detect_contacts(self, state, state.inertial))
         elif not self.config.reuse_contacts or state.collision_snapshot is None:
             state.collision_snapshot = self.detect(state.positions)
         if self.config.predictor_gravity:

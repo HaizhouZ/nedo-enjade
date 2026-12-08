@@ -1,3 +1,10 @@
+# NeDO with enjade FB contact
+
+This fork adds the enjade training pipeline to [upstream NeDO](https://github.com/zhojyu/nedo).
+See the [500k training instructions](training/fb/README.md) for the recorded dataset,
+compiled trainer, validation and checkpoints. The original NeDO demo below uses
+the upstream checkpoint and contact model.
+
 # Neural Deformable Optimizer
 
 Jingyu Zhou\*, Chenyang Zhou\*, Junjie Cao†, Miles Macklin, Anka He Chen†

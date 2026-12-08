@@ -1,0 +1,15 @@
+HOOD/tank
+HOOD/tshirt
+HOOD/shortsleeve
+HOOD/longsleeve
+HOOD/dress
+HOOD/pants_shorter
+HOOD/pants
+ContourCraft/ben_004::top_vest
+ContourCraft/ben_004::top_tshirt
+ContourCraft/ben_004::scarf
+ContourCraft/aaron_009::top
+ContourCraft/aaron_009::bottom
+ContourCraft/aneko_015::bottom
+ContourCraft/beatrice_019::bottom
+ContourCraft/aneko_015::top_shirt

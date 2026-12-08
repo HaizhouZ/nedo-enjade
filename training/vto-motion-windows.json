@@ -1,0 +1,471 @@
+{
+  "01_01": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 960,
+    "source_frames": 2751,
+    "source_fps": 120.0,
+    "vto_seconds": 8.0,
+    "match_error": 0.2543769104773415
+  },
+  "02_04": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 480,
+    "source_frames": 483,
+    "source_fps": 120.0,
+    "vto_seconds": 4.0,
+    "match_error": 0.3244545164703491
+  },
+  "02_05": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 480,
+    "source_frames": 1854,
+    "source_fps": 120.0,
+    "vto_seconds": 4.0,
+    "match_error": 0.26252014808952384
+  },
+  "05_20": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 1092,
+    "source_frames": 1095,
+    "source_fps": 120.0,
+    "vto_seconds": 9.1,
+    "match_error": 0.3805911521752176
+  },
+  "07_02": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 328,
+    "source_frames": 329,
+    "source_fps": 120.0,
+    "vto_seconds": 2.7333333333333334,
+    "match_error": 0.3215285216424461
+  },
+  "104_04": {
+    "source": "VTO/CMU",
+    "vto_seconds": 1.6333333333333333
+  },
+  "104_11": {
+    "source": "VTO/CMU",
+    "vto_seconds": 4.466666666666667
+  },
+  "104_17": {
+    "source": "VTO/CMU",
+    "vto_seconds": 3.8666666666666667
+  },
+  "104_53": {
+    "source": "VTO/CMU",
+    "vto_seconds": 2.466666666666667
+  },
+  "104_54": {
+    "source": "VTO/CMU",
+    "vto_seconds": 2.066666666666667
+  },
+  "105_05": {
+    "source": "AMASS/CMU",
+    "start_frame": 120,
+    "end_frame": 840,
+    "source_frames": 2700,
+    "source_fps": 120.0,
+    "vto_seconds": 6.0,
+    "match_error": 0.4497909582962556
+  },
+  "108_11": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 243,
+    "source_frames": 244,
+    "source_fps": 120.0,
+    "vto_seconds": 2.033333333333333,
+    "match_error": 0.3215489639450361
+  },
+  "108_12": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 136,
+    "source_frames": 137,
+    "source_fps": 120.0,
+    "vto_seconds": 1.1333333333333333,
+    "match_error": 0.2560329107399635
+  },
+  "108_16": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 352,
+    "source_frames": 353,
+    "source_fps": 120.0,
+    "vto_seconds": 2.933333333333333,
+    "match_error": 0.3348813810614736
+  },
+  "108_17": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 228,
+    "source_frames": 231,
+    "source_fps": 120.0,
+    "vto_seconds": 1.9,
+    "match_error": 0.3058795330842996
+  },
+  "108_18": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 244,
+    "source_frames": 246,
+    "source_fps": 120.0,
+    "vto_seconds": 2.033333333333333,
+    "match_error": 0.29002555221854365
+  },
+  "108_20": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 276,
+    "source_frames": 279,
+    "source_fps": 120.0,
+    "vto_seconds": 2.3,
+    "match_error": 0.3345612218696016
+  },
+  "108_22": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 460,
+    "source_frames": 462,
+    "source_fps": 120.0,
+    "vto_seconds": 3.8333333333333335,
+    "match_error": 0.30295913666868485
+  },
+  "108_27": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 416,
+    "source_frames": 419,
+    "source_fps": 120.0,
+    "vto_seconds": 3.466666666666667,
+    "match_error": 0.27790704152073314
+  },
+  "111_02": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 420,
+    "source_frames": 423,
+    "source_fps": 120.0,
+    "vto_seconds": 3.5,
+    "match_error": 0.3654729104678158
+  },
+  "111_05": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 480,
+    "source_frames": 926,
+    "source_fps": 120.0,
+    "vto_seconds": 4.0,
+    "match_error": 0.36076403104963134
+  },
+  "111_14": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 480,
+    "source_frames": 1288,
+    "source_fps": 120.0,
+    "vto_seconds": 4.0,
+    "match_error": 0.41845441589498245
+  },
+  "111_20": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 420,
+    "source_frames": 1059,
+    "source_fps": 120.0,
+    "vto_seconds": 3.5,
+    "match_error": 0.3992377152158881
+  },
+  "111_37": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 323,
+    "source_frames": 324,
+    "source_fps": 120.0,
+    "vto_seconds": 2.7,
+    "match_error": 0.21801342901797716
+  },
+  "128_02": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 164,
+    "source_frames": 167,
+    "source_fps": 120.0,
+    "vto_seconds": 1.3666666666666667,
+    "match_error": 0.3989380029529507
+  },
+  "128_03": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 163,
+    "source_frames": 164,
+    "source_fps": 120.0,
+    "vto_seconds": 1.3666666666666667,
+    "match_error": 0.43917985346669897
+  },
+  "128_04": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 135,
+    "source_frames": 136,
+    "source_fps": 120.0,
+    "vto_seconds": 1.1333333333333333,
+    "match_error": 0.37399237649045225
+  },
+  "128_05": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 208,
+    "source_frames": 209,
+    "source_fps": 120.0,
+    "vto_seconds": 1.7333333333333334,
+    "match_error": 0.38405868602030757
+  },
+  "128_06": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 196,
+    "source_frames": 197,
+    "source_fps": 120.0,
+    "vto_seconds": 1.6333333333333333,
+    "match_error": 0.3726633740848283
+  },
+  "128_07": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 344,
+    "source_frames": 346,
+    "source_fps": 120.0,
+    "vto_seconds": 2.8666666666666667,
+    "match_error": 0.3815070683205702
+  },
+  "131_03": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 1100,
+    "source_frames": 1102,
+    "source_fps": 120.0,
+    "vto_seconds": 9.166666666666666,
+    "match_error": 0.5578323700142136
+  },
+  "132_54": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 720,
+    "source_frames": 6029,
+    "source_fps": 120.0,
+    "vto_seconds": 6.0,
+    "match_error": 0.33336363645588385
+  },
+  "135_07": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 688,
+    "source_frames": 1472,
+    "source_fps": 120.0,
+    "vto_seconds": 5.733333333333333,
+    "match_error": 0.34164169822525126
+  },
+  "135_09": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 660,
+    "source_frames": 2150,
+    "source_fps": 120.0,
+    "vto_seconds": 5.5,
+    "match_error": 0.2992017552979455
+  },
+  "13_13": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 436,
+    "source_frames": 439,
+    "source_fps": 120.0,
+    "vto_seconds": 3.6333333333333333,
+    "match_error": 0.30608698941580464
+  },
+  "144_26": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 600,
+    "source_frames": 3347,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.2893697856175614
+  },
+  "144_28": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 528,
+    "source_frames": 2286,
+    "source_fps": 120.0,
+    "vto_seconds": 4.4,
+    "match_error": 0.27714793154629236
+  },
+  "144_30": {
+    "source": "VTO/CMU",
+    "vto_seconds": 7.0
+  },
+  "26_11": {
+    "source": "VTO/CMU",
+    "vto_seconds": 4.566666666666666
+  },
+  "40_12": {
+    "source": "AMASS/CMU",
+    "start_frame": 240,
+    "end_frame": 840,
+    "source_frames": 8437,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.3198826798172928
+  },
+  "46_01": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 615,
+    "source_frames": 616,
+    "source_fps": 120.0,
+    "vto_seconds": 5.133333333333334,
+    "match_error": 0.3184179547169723
+  },
+  "49_04": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 248,
+    "source_frames": 251,
+    "source_fps": 120.0,
+    "vto_seconds": 2.066666666666667,
+    "match_error": 0.3422472506826428
+  },
+  "54_24": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 840,
+    "source_frames": 2687,
+    "source_fps": 120.0,
+    "vto_seconds": 7.0,
+    "match_error": 0.6754283850122675
+  },
+  "55_12": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 600,
+    "source_frames": 2075,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.4999354994989925
+  },
+  "55_27": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 840,
+    "source_frames": 5003,
+    "source_fps": 120.0,
+    "vto_seconds": 7.0,
+    "match_error": 0.32014419852848647
+  },
+  "63_25": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 612,
+    "source_frames": 615,
+    "source_fps": 120.0,
+    "vto_seconds": 5.1,
+    "match_error": 0.5141640318188372
+  },
+  "73_09": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 600,
+    "source_frames": 840,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.44189945998157687
+  },
+  "76_05": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 840,
+    "source_frames": 866,
+    "source_fps": 120.0,
+    "vto_seconds": 7.0,
+    "match_error": 0.28381106431392356
+  },
+  "76_11": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 512,
+    "source_frames": 513,
+    "source_fps": 120.0,
+    "vto_seconds": 4.266666666666667,
+    "match_error": 0.30243730247762407
+  },
+  "91_12": {
+    "source": "AMASS/CMU",
+    "start_frame": 60,
+    "end_frame": 840,
+    "source_frames": 2222,
+    "source_fps": 120.0,
+    "vto_seconds": 6.5,
+    "match_error": 0.5607947745190619
+  },
+  "91_19": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 720,
+    "source_frames": 1885,
+    "source_fps": 120.0,
+    "vto_seconds": 6.0,
+    "match_error": 0.37692415779454413
+  },
+  "91_33": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 808,
+    "source_frames": 2698,
+    "source_fps": 120.0,
+    "vto_seconds": 6.733333333333333,
+    "match_error": 0.3037319707313803
+  },
+  "91_36": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 600,
+    "source_frames": 887,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.3479641334030587
+  },
+  "91_38": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 456,
+    "source_frames": 458,
+    "source_fps": 120.0,
+    "vto_seconds": 3.8,
+    "match_error": 0.3928828717150096
+  },
+  "91_61": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 360,
+    "source_frames": 362,
+    "source_fps": 120.0,
+    "vto_seconds": 3.0,
+    "match_error": 0.3438169828313465
+  },
+  "91_62": {
+    "source": "AMASS/CMU",
+    "start_frame": 0,
+    "end_frame": 600,
+    "source_frames": 1849,
+    "source_fps": 120.0,
+    "vto_seconds": 5.0,
+    "match_error": 0.3486181506389865
+  }
+}

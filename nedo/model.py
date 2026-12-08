@@ -39,12 +39,13 @@ class Model:
 class ModelBuilder:
     """Precompute cloth rest geometry, topology, and collision filters for reusable Model builds."""
 
-    def __init__(self, rest, faces, *, pinned=None, stitches=None):
+    def __init__(self, rest, faces, *, pinned=None, stitches=None, allow_nonmanifold=False):
         self.rest = rest
         self.faces = faces
         self.pinned = pinned
         has_stitches = stitches is not None and stitches[0].numel() > 0
         self._stitches = tuple(t.detach().clone() for t in stitches) if has_stitches else None
+        self._allow_nonmanifold = allow_nonmanifold
         self._geometry = None
         self._filters = {}
 
@@ -90,7 +91,7 @@ class ModelBuilder:
         for corner in range(3):
             vertex_area.index_add_(0, faces[:, corner], area / 3)
 
-        edges, face_pairs, shared_edges = mesh_topology(faces)
+        edges, face_pairs, shared_edges = mesh_topology(faces, allow_nonmanifold=self._allow_nonmanifold)
         hinge_faces = faces[face_pairs]
         opposite = hinge_faces[
             (hinge_faces != shared_edges[:, None, :1]) & (hinge_faces != shared_edges[:, None, 1:])
