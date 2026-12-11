@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import uuid
 
 import wandb
 
@@ -12,7 +13,7 @@ def main(remote, cache):
     cache.mkdir(parents=True, exist_ok=True)
     identity = cache / 'wandb_id'
     if not identity.exists():
-        identity.write_text(wandb.util.generate_id())
+        identity.write_text(uuid.uuid4().hex[:8])
     position = cache / 'relay.json'
     saved = json.loads(position.read_text()) if position.exists() else {}
     last = saved.get('train', 0)
