@@ -151,14 +151,14 @@ def block(B,i,n,dy,g,lam,c,q,w,mu,ok):
 def kt(B,i,v):
     return dot(load3(B,12*i+3,1),v),dot(load3(B,12*i+6,1),v),dot(load3(B,12*i+9,1),v)
 @triton.jit
-def post(n,dy,g,lam,c,q,w,mu,z):
+def post(n,dy,g,lam,c,q,w,mu):
     t,b=basis(n)
     gg,gx,gy,gl,gu,gv,f0,f1=merit(g,dot(t,dy),dot(b,dy),dot(n,lam),dot(t,lam),dot(b,lam),c,q,w,mu)
-    return vec(n,t,b,gg,gx,gy),add(vec(n,t,b,gl,gu,gv),mul(z,-1.)),f0,f1
+    return vec(n,t,b,gg,gx,gy),vec(n,t,b,gl,gu,gv),f0,f1
 # MODE 0 initializes a timestep, 1 recovers, 2 publishes next Schur RHS,
 # 3 differentiates the physical post-trial merit. Cache the original stencil.
 @triton.jit
-def mesh(X,I,Status,Rows,Keys,State,Data,C,P,B,Old,OK,D,G,R,Z,M,CAP:tl.constexpr,N,INV:tl.constexpr,WIDTH:tl.constexpr,MODE:tl.constexpr):
+def mesh(X,I,Status,Rows,Keys,State,Data,C,P,B,Old,OK,D,G,R,M,CAP:tl.constexpr,N,INV:tl.constexpr,WIDTH:tl.constexpr,MODE:tl.constexpr):
     count=tl.minimum(tl.load(Status+1),CAP)
     q=tl.load(I+INV).to(tl.float32,bitcast=True)
     w=tl.load(I+WIDTH).to(tl.float32,bitcast=True)
@@ -199,14 +199,12 @@ def mesh(X,I,Status,Rows,Keys,State,Data,C,P,B,Old,OK,D,G,R,Z,M,CAP:tl.constexpr
                 same=active&(tl.load(Keys+s)==tl.load(OK+s))&(tl.load(Keys+s+CAP)==tl.load(OK+s+CAP))
                 lam=(tl.load(Old+20*s+17,same,0.),tl.load(Old+20*s+18,same,0.),tl.load(Old+20*s+19,same,0.))
             if MODE==3 or MODE==4:
-                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu,relative(Z,P,s,N))
+                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu)
                 scatter(G,P,s,gx,active,N)
                 via=mul((dot(load3(Old,20*s+8,1),adj),dot(load3(Old,20*s+11,1),adj),dot(load3(Old,20*s+14,1),adj)),-1.)
                 scatter(G,Old,s,via,same,N)
                 tl.atomic_add(M,tl.sum(tl.where(active,m0,0.)))
                 tl.atomic_add(M+1,tl.sum(tl.where(active,m1,0.)))
-                if MODE==3:
-                    tl.atomic_add(M+2,tl.sum(tl.where(active,-dot(lam,relative(Z,P,s,N)),0.)))
             else:
                 for j in tl.static_range(3):
                     tl.store(State+8*s+j,lam[j],ok)
@@ -216,7 +214,7 @@ def mesh(X,I,Status,Rows,Keys,State,Data,C,P,B,Old,OK,D,G,R,Z,M,CAP:tl.constexpr
                 scatter(R,P,s,lam,active,N)
 
 @triton.jit
-def planes(X,I,S,Table,Active,State,C,Rec,B,Old,Live,D,G,R,Z,M,N,PS:tl.constexpr,RS:tl.constexpr,INV:tl.constexpr,WIDTH:tl.constexpr,TH:tl.constexpr,REF:tl.constexpr,PT:tl.constexpr,MODE:tl.constexpr):
+def planes(X,I,S,Table,Active,State,C,Rec,B,Old,Live,D,G,R,M,N,PS:tl.constexpr,RS:tl.constexpr,INV:tl.constexpr,WIDTH:tl.constexpr,TH:tl.constexpr,REF:tl.constexpr,PT:tl.constexpr,MODE:tl.constexpr):
     v=tl.program_id(0)*128+tl.arange(0,128)
     p=tl.program_id(1)
     i=tl.minimum(v,N-1)
@@ -264,14 +262,12 @@ def planes(X,I,S,Table,Active,State,C,Rec,B,Old,Live,D,G,R,Z,M,N,PS:tl.constexpr
                 same=ok&(tl.load(Live+s)!=0)
                 lam=(tl.load(Old+12*s,same,0.),tl.load(Old+12*s+1,same,0.),tl.load(Old+12*s+2,same,0.))
             if MODE==3 or MODE==4:
-                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu,load3(Z,3*i,1))
+                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu)
                 via=kt(Old,s,adj)
                 for j in tl.static_range(3):
                     tl.atomic_add(G+3*i+j,gx[j]-tl.where(same,via[j],0.),mask=ok)
                 tl.atomic_add(M,tl.sum(tl.where(ok,m0,0.)))
                 tl.atomic_add(M+1,tl.sum(tl.where(ok,m1,0.)))
-                if MODE==3:
-                    tl.atomic_add(M+2,tl.sum(tl.where(ok,-dot(lam,load3(Z,3*i,1)),0.)))
             else:
                 f=block(B,s,n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu,ok)
                 for j in tl.static_range(3):
@@ -290,13 +286,12 @@ class Contact:
         assert self.i[0,Field.fb_inverse].view(torch.float32).item()>0.
         self.x=view(w.trial).view(-1,3)
         self.N=len(self.x);self.n=n;self.cap=h.rows.shape[1]
-        self.metric=self.x.new_zeros(3)
+        self.metric=self.x.new_zeros(2)
         self.inputs=tuple(map(view,(w.status,h.rows,h.keys,h.state,h.data,co.compliance,o.assembly.contact_inputs)))
         self.plane=tuple(map(view,(p.table,p.active,p.state,p.compliance,p.recovered)))
         self.p=self.plane[1].shape[0]
         self.free=ClothBulkEnergy(o,self.x,n)
         self.g=torch.zeros_like(self.x)
-        self.z=torch.zeros_like(self.x)
         self.rhs=torch.zeros_like(self.x)
         self.B=self.x.new_zeros(self.cap,12)
         self.old=self.x.new_zeros(self.cap,20)
@@ -314,12 +309,11 @@ class Contact:
             self.rhs.copy_(out)
         elif mode==1:
             self.keys.fill_(-1)
-            self.z.copy_(d)  # actual proposed trial displacement, including any line search
         else:
             self.metric.zero_();out.zero_()
-        mesh[(32,)](self.x,self.i,*self.inputs,self.B,self.old,self.keys,d,out,self.rhs,self.z,self.metric,self.cap,self.N,Field.fb_inverse,Field.mesh_width,mode)
+        mesh[(32,)](self.x,self.i,*self.inputs,self.B,self.old,self.keys,d,out,self.rhs,self.metric,self.cap,self.N,Field.fb_inverse,Field.mesh_width,mode)
         if self.p:
-            planes[(triton.cdiv(self.N,128),self.p)](self.x,self.i,self.s,*self.plane,self.pb,self.po,self.live,d,out,self.rhs,self.z,self.metric,self.N,self.plane[2].shape[2],self.plane[4].shape[2],Field.fb_inverse,Field.plane_width,Field.collision_thickness,Field.old_q,Field.pair_table,mode)
+            planes[(triton.cdiv(self.N,128),self.p)](self.x,self.i,self.s,*self.plane,self.pb,self.po,self.live,d,out,self.rhs,self.metric,self.N,self.plane[2].shape[2],self.plane[4].shape[2],Field.fb_inverse,Field.plane_width,Field.collision_thickness,Field.old_q,Field.pair_table,mode)
 
 class Operator:
     def __init__(self,be,owners,n,train):
@@ -337,12 +331,12 @@ class Operator:
         def gather(a):
             return torch.stack(list(a)).index_select(0,sel).index_select(1,idx)
         r=-gather(op.rhs for op in self.contacts.values())
-        # r = grad E_bulk(x_trial) - J_post^T lambda. Mode 3 adds the
-        # direct SOC-FB derivative and sends (Phi_lambda - J_post d)
-        # through the actual recovered branch at the pre-refresh stencil.
+        # The full equilibrium residual remains a diagnostic. Seed the bulk
+        # derivative from the native shell and inertia forces. Mode 3 adds both
+        # the direct SOC derivative and its VJP through multiplier recovery.
         for op in self.contacts.values():
             op.apply(op.g,op.x,3)
-        vjp=r+gather(op.g for op in self.contacts.values())
-        a,b,work=torch.stack([op.metric for op in self.contacts.values()]).index_select(0,sel).unbind(1)
+        vjp=gather(op.free.r + op.g for op in self.contacts.values())
+        a,b=torch.stack([op.metric for op in self.contacts.values()]).index_select(0,sel).unbind(1)
         bulk=torch.stack([op.free.value for op in self.contacts.values()]).index_select(0,sel)
-        return bulk+work+a+b,vjp,bulk,a,b,r
+        return bulk+a+b,vjp,bulk,a,b,r

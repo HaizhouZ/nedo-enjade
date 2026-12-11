@@ -259,7 +259,7 @@ class Batch:
         e,d,n,v,r=self.last_diag.tolist()
         denom=max(self.used,1)
         count,self.count=self.count,0
-        return dict(backprop_fraction=count/b,backprop_samples=self.used,loss_J=e/denom,bulk_J=d/denom,contact_work_J=(e-d-n-v)/denom,soc_J=(n+v)/denom,soc_scalar_J=n/denom,soc_vector_J=v/denom,balance_rms=r/denom,source=self.source,post_fb_rhs_rms_median=float(np.median(rms)) if rms else None,
+        return dict(backprop_fraction=count/b,backprop_samples=self.used,loss_J=e/denom,bulk_J=d/denom,soc_J=(n+v)/denom,soc_scalar_J=n/denom,soc_vector_J=v/denom,balance_rms=r/denom,source=self.source,post_fb_rhs_rms_median=float(np.median(rms)) if rms else None,
                     post_fb_rhs_rms_p90=float(np.percentile(rms,90)) if rms else None,accepted_fraction=a/b,descent_fraction=c/b,
                     grad_norm=float(torch.stack(torch._foreach_norm([p.grad for p in self.pool.net.parameters()])).norm()),
                     memory_gib=round((torch.cuda.mem_get_info()[1]-torch.cuda.mem_get_info()[0])/2**30,2))

@@ -13,7 +13,7 @@ import torch
 from nedo.config import inference_weights, load_checkpoint, save_checkpoint
 from nedo.train import runner
 
-OBJECTIVE = 'enjade-shell-energy-soc-work-v2'
+OBJECTIVE = 'enjade-shell-energy-soc-v3'
 
 
 def train(output, steps):
