@@ -38,7 +38,7 @@ def shell_terms(x: wp.array[wp.vec3], indices: wp.array2d[wp.int32],
             wp.atomic_add(gradient, l, gl)
 
 
-class OfficialBulk:
+class ClothBulkEnergy:
     def __init__(self, owner, x, n):
         wp.init()
         w = owner.integration

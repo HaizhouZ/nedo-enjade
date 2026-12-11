@@ -13,7 +13,8 @@ import torch
 from nedo.config import inference_weights, load_checkpoint, save_checkpoint
 from nedo.train import runner
 
-OBJECTIVE = 'official-bulk-soc-work-v1'
+OBJECTIVE = 'cloth-energy-soc-work-v1'
+COMPATIBLE_OBJECTIVES = {OBJECTIVE, 'official-bulk-soc-work-v1'}
 
 
 def train(output, steps):
@@ -32,7 +33,7 @@ def train(output, steps):
     start, state = 0, None
     if path.exists():
         payload = load_checkpoint(path)
-        if payload.get('objective') != OBJECTIVE or payload['config'] != cfg.to_dict():
+        if payload.get('objective') not in COMPATIBLE_OBJECTIVES or payload['config'] != cfg.to_dict():
             raise ValueError('Checkpoint objective or config mismatch')
         start, state = payload['step'], payload['pool']
         network.load_state_dict(payload['network'])

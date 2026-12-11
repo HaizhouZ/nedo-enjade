@@ -18,7 +18,7 @@ def main(remote, cache):
     saved = json.loads(position.read_text()) if position.exists() else {}
     last = saved.get('train', 0)
     last_val = saved.get('validation', 0)
-    with wandb.init(project='nedo', entity='mim-atari', name='official-bulk-soc-fb-500k',
+    with wandb.init(project='nedo', entity='mim-atari', name=cache.name,
                     dir=str(cache.resolve()), id=identity.read_text().strip(), resume='allow',
                     save_code=False, config=dict(seed=317,batch=8,hz=300,steps=500000)) as run:
         (cache/'run_url').write_text(run.url)

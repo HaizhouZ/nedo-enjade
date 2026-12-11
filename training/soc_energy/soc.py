@@ -280,7 +280,7 @@ def planes(X,I,S,Table,Active,State,C,Rec,B,Old,Live,D,G,R,Z,M,N,PS:tl.constexpr
                     tl.atomic_add(G+3*i+j,f[j],mask=ok)
                     tl.atomic_add(R+3*i+j,lam[j],mask=ok)
 
-from official_bulk import OfficialBulk
+from bulk_energy import ClothBulkEnergy
 class Contact:
     def __init__(self,o,n):
         view=torch.from_dlpack
@@ -294,7 +294,7 @@ class Contact:
         self.inputs=tuple(map(view,(w.status,h.rows,h.keys,h.state,h.data,co.compliance,o.assembly.contact_inputs)))
         self.plane=tuple(map(view,(p.table,p.active,p.state,p.compliance,p.recovered)))
         self.p=self.plane[1].shape[0]
-        self.free=OfficialBulk(o,self.x,n)
+        self.free=ClothBulkEnergy(o,self.x,n)
         self.g=torch.zeros_like(self.x)
         self.z=torch.zeros_like(self.x)
         self.rhs=torch.zeros_like(self.x)

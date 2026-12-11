@@ -1,11 +1,11 @@
-# Official incremental bulk energy with SOC-FB contact
+# NeDO-FB cloth energy training
 
 Run from the nedo-enjade checkout. Set `O` to the upstream NeDO training checkout at revision `5f9e94f583e08d7ce4c195ea3aca3c5883dafaa4`, and `NEDO_DATASET` to the directory containing `recorded_roots.txt` and its recorded clip directories. Put `$O` first on the Python path for the official energy, network and optimizer. The checkout needs the pair-contact enjade build described in training/fb and the upstream training dependencies (including smplx). Use a CUDA device supported by the installed enjade artifacts.
 
 ```sh
 export PYTHONPATH="$O:$PWD:${PYTHONPATH:-}"
 python training/soc_energy/check_free.py
-python training/soc_energy/train.py runs/official-bulk-fb500 --steps 500000
+python training/soc_energy/train.py runs/nedo-fb-energy-500k --steps 500000
 ```
 
 The objective in joules is the sum of the implicit Euler inertial energy, the upstream stretching and bending energies, the incremental contact work `-lambda(d) dot (J_post d)`, and the scaled SOC-FB merit on the trial. The inertial target includes gravity. This shifts the scalar by a frame constant. Material coefficients and masses come from the randomized enjade scene. The bulk terms use the upstream elastic model, including its flat-rest bending law. Native shell damping and rest-angle offsets are absent from that model. Both the network input and the post-trial loss use this bulk operator. Normals, stencils and the incoming dual are held fixed for the local contact derivative. The recorded trial branch supplies the derivative of recovered multipliers. The equilibrium force norm is logged as a diagnostic.
