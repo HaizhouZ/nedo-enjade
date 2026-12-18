@@ -1,0 +1,84 @@
+\section{Matched replay and numerical checks}
+\label{app:replay}
+
+\paragraph{Reconstructing the measurement.}
+We used the public sphere scene with side length 1.1 m, layer spacing 8 mm, successive layers rotated by $18^\circ$, and 13,005 free cloth vertices. All arms use the contact handling of the released solver. The saved state for each checkpoint includes its own optimizer history. The full intervention is applied on updates 2 through 15, leaving the first update unaltered. The separate first-update intervention acts on the history carried across the physical time step. To obtain the endpoint, we record the gradient on entry to update 16. The sixteenth displacement contributes nothing to the reported value. Negative or zero denominators would make paired log responses undefined. Every reported terminal norm is finite and positive. The published architecture uses a lower floor on log scale and the simulator can impose a separate cap. The cap was never hit in the 900 sampled iterations per checkpoint of the saturation audit.
+
+\begin{table}[h]
+\centering
+\caption{Full history intervention at update 15. Raw gradient norms are full Euclidean norms. Blocks give the median of the paired ratios in each successive group of ten sampled starts. They describe temporal heterogeneity within one spin.}
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+ &\multicolumn{2}{c}{Median norm}&\multicolumn{2}{c}{P90 norm}&\multicolumn{6}{c}{Paired factor by chronological block}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-11}
+ & Replay & Altered & Replay & Altered & 1 & 2 & 3 & 4 & 5 & 6\\
+\midrule
+05&0.1070&0.2655&0.207&1.450&7.66&1.23&3.45&2.45&1.89&1.18\\
+08&0.0916&0.5019&0.190&17.276&5.18&5.34&3.14&6.74&6.79&3.85\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Difference of summaries.}
+For checkpoint 05, the ratio of the two median norms is $0.2655/0.1070\simeq 2.48$, whereas the median of paired ratios is 1.74. The former compares two points on marginal distributions. The latter compares counterfactual outcomes at the same start and then aggregates. We report both the paired statistic and the absolute tails. The 90th percentiles of the paired ratios are 30.40 and 145.46. Ratios can be large where the baseline is already very accurate.
+
+\paragraph{One-step response calculation.}
+Let $b$ be the incoming scale and $d^0,d^1$ the two proposals. Recover the mixed proposals by multiplying $d^1$ by $s^0/s^1$ and $d^0$ by $s^1/s^0$, using each pass's outgoing scale. This avoids dividing by an individual component of the direction field, which may be zero. Both passes use the same $b$. The graph evaluation uses the upstream PyTorch forward on CPU with independent mesh means for each state. We evaluate the norms and logarithms in double precision. A useful check is
+\[
+ B_D+B_S=\log(\norm{d^1}_F/\norm{d^0}_F).
+\]
+Our analysis code asserts this identity for each saved observation. We report derivatives estimated by a symmetric finite difference on the log axis. We also use $t=\pm\log(1.005)$ and $t=\pm\log(1.02)$. At all three radii, all 360 total estimates are negative and 354 have a larger absolute direction contribution. The maximum change in any of the six group medians of total elasticity relative to the 1\% probe is below $0.00017$. These checks address finite-difference sensitivity on the recorded inputs. They do not estimate uncertainty over new motions or training seeds.
+
+\begin{table}[h]
+\centering
+\caption{Medians across 60 starts. $D$ and $S$ are signed local contributions. Counts give the number with larger absolute direction contribution locally, after halving $h$, and after doubling $h$. The final column gives the median relative CPU replay discrepancy.}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Weights & Update & Total & $D$ & $S$ & Local & Half & Double & Replay error\\
+\midrule
+05&2&$-1.086$&$-0.697$&$-0.260$&59&59&59&0.35\%\\
+05&5&$-0.576$&$-0.410$&$-0.165$&60&41&60&0.23\%\\
+05&15&$-0.424$&$-0.278$&$-0.152$&59&14&60&0.44\%\\
+08&2&$-0.836$&$-0.562$&$-0.210$&60&60&60&0.46\%\\
+08&5&$-0.644$&$-0.466$&$-0.179$&60&44&60&0.30\%\\
+08&15&$-0.477$&$-0.280$&$-0.190$&56&18&60&0.64\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\section{Control experiments and measurement boundaries}
+\label{app:saturation}
+
+\paragraph{Motion input and saturation.}
+At a vertex, flag an update when any coordinate has input slope $1-\tanh^2(g/(10R(g)))<0.02$ or direction slope $1-u^2<0.02$. The peak input coordinate satisfies the threshold on 885/900 and 882/900 sampled updates for 05 and 08. The mean fraction of input coordinates flagged is only 0.0144\% and 0.0142\%. To test relevance to rotation, we first evaluate the unmodified update for the mask, filter the sphere's contact displacement input by vertex, recompute the gradient, and run the network again. The body geometry still follows its prescribed motion. A separate control retains every vertex using the same two-pass implementation. This manipulation changes the applied driving signal. It does not linearize or remove a neural activation.
+
+\begin{table}[h]
+\centering
+\caption{Cloth rotation in degrees. The first four rows use the two-pass mask protocol. The remaining rows are three numerical repeats of the control and the history intervention. We unwrap the planar angle of each layer against its initial positions, then average the five angles.}
+\begin{tabular}{lrr}
+\toprule
+Input to the solver&05&08\\
+\midrule
+Motion at all vertices&309.99&311.85\\
+Motion at unflagged vertices only&306.63&307.79\\
+Motion at flagged vertices only&0.18&0.17\\
+No sphere displacement signal&0.10&0.09\\
+\midrule
+Unchanged history&308.99, 308.01, 309.53&313.65, 313.33, 312.17\\
+Separate history normalization&247.77, 257.53, 265.08&200.12, 206.50, 202.66\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Probe design.}
+The representation probes use the F trajectory and 14 updates per start, for 840 observations. We hold out contiguous groups of ten complete starts. Within each of the six folds we subtract training means for each update index, standardize each input column on the training fold, and solve ridge regression with penalty 0.003 times the number of training observations. The denominator in the reported $R^2$ is the sum of squared deviations from the training-fold update means. This comparison removes the baseline dependence on iteration number. The same-input experiment uses the native FB model on the F inputs. The native variant retains the original radial tangential treatment and friction disk, unlike the embedded-friction F model.
+
+\paragraph{Rule fit.}
+For Table~\ref{tab:rules} we use the common FB evaluation with 27 starts per seed, covering nine scene families. Calibration uses seeds 319 and 320. One calibration case was excluded for every model after a failure of a separate model in the larger sweep, leaving 53. Evaluation uses seeds 318, 321, 322 and 323. The fixed coefficients minimize the average relative squared error over the calibration set. Scheduled coefficients solve the same regression by round. Oracle coefficients use the Gram matrix and target products of the observation being scored, with normalized columns and a pseudoinverse tolerance of $10^{-6}$. The oracle therefore measures the numerically retained span. The reported numbers do not give the convergence of a free-running rule, and the released models' scores on FB do not measure their accuracy on the original cubic law.
+
+\paragraph{Independent geometry check.}
+For a separate compression test we put four $25\times25$ cloth grids between plates. Cloth thickness is 1 mm, the nominal gap is 0.5 mm and the compliant band is 0.1 mm. We take the minimum net gap across self-contact, inter-layer and plate pairs and measure the positive shortfall below $400\,\mu$m. Over 60 strong compression cases at 15 outer steps, the native FB network and MinMap network have median shortfalls of 654 and 546 $\mu$m. Their paired PCG solves with 20 inner iterations give 26 and 27 $\mu$m. Independent triangle checks find intersections in 13 and 14 learned cases and zero PCG cases. Nonzero buffer violation, physical thickness overlap and triangle intersection are distinct events. Checking discrete trial meshes cannot certify continuous collision freedom.
+
+\paragraph{Timing.}
+We use prewarmed CUDA Graphs, one environment, and average forward and reverse traversal measurements per frame before computing medians. The timed interval starts with an available right-hand side or assembled system and ends with preparation for the next update. It includes contact refresh, online assembly and the applicable line search. It excludes graph capture, frame initialization, final commit and additional diagnostics. The MinMap timing replay gives a median 14.80 mN. Independent 15- and 50-update runs give 15.18 and 14.76 mN at update 15. We keep each timing paired with its own measured residual.

@@ -1,0 +1,147 @@
+\documentclass{article}
+\usepackage{microtype,graphicx,booktabs,amsmath,amssymb,amsthm}
+\usepackage{hyperref}
+\usepackage[preprint]{icml2027}
+\newtheorem{proposition}{Proposition}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\newcommand{\rms}{\operatorname{RMS}}
+\newcommand{\med}{\operatorname{med}}
+\newcommand{\sech}{\operatorname{sech}}
+\icmltitlerunning{What Has NeDO Learned? An Optimization Perspective}
+\begin{document}
+\twocolumn[
+\icmltitle{What Has NeDO Learned? An Optimization Perspective}
+\begin{icmlauthorlist}
+\icmlauthor{Anonymous Authors}{anon}
+\end{icmlauthorlist}
+\icmlaffiliation{anon}{Affiliation withheld for this draft}
+\icmlcorrespondingauthor{Anonymous Authors}{contact withheld}
+\icmlkeywords{learned optimization, deformable simulation, optimization dynamics}
+\vskip 0.3in
+]
+\printAffiliationsAndNotice{}
+\begin{abstract}
+The Neural Deformable Optimizer (NeDO) predicts a direction field and a global step scale. Which output decides how far to move? We intervene on the magnitude of the previous gradient while holding the current state fixed. Across 360 states from two released checkpoints on a five-layer cloth problem, the proposed step shrinks in every local test. The direction output contributes more to this response than the scale output in 354 cases. Removing the relative magnitude cue from both outputs during iteration multiplies the median paired terminal gradient norm by 1.74 and 5.11 in the two checkpoints. A different pattern emerges in contact-trained variants. Exchanging the scale controller while keeping the direction policy fixed changes the number of high-residual frames from eight to one out of 60, even as the median worsens. We derive what shared normalization preserves, separate instantaneous sensitivity from feedback through subsequent iterations, and identify where these results stop short of explaining physical accuracy.
+\end{abstract}
+
+\section{Introduction}
+
+Consider a cloth solver that takes a shorter step after a large drop in the gradient norm. It could have recognized that it is close to equilibrium. It could also have reacted to a change in contact forces, or simply run out of range in one output. The resulting displacement alone cannot distinguish these explanations. The distinction matters when transferring a learned solver to an unfamiliar contact law.
+
+The Neural Deformable Optimizer (NeDO) offers an unusually direct way to study this problem. A graph network maps gradients and past motion to a bounded vector at every vertex. A second output updates three global scales. Their product gives the proposed displacement. The original study reports curvature-dependent steps, momentum-like behavior and competitive energy reduction relative to preconditioned conjugate gradients (PCG) on selected problems \citep{zhou2026}. These observations motivate a more specific question. \emph{How does the network turn a change in gradient magnitude into a change in its next step?}
+
+We study this question at three levels (Figure~\ref{fig:scheme}). First, we hold a recorded optimizer state fixed and vary just one scalar in the previous gradient. We can then combine the two outputs in all four possible ways. This gives an exact additive decomposition of the change in log step length, even with a separate scale for each spatial axis. Second, we intervene on the same input during an entire solve, allowing geometry, contacts and optimizer history to change. Finally, we exchange controllers between separately trained networks while holding the physical equations fixed.
+
+The experiments lead to a distinction between \emph{local sensitivity} and \emph{control of rare failures}. The output called direction carries most of the local response to small changes in gradient history. The global controller can nevertheless determine which frames retain a large residual after a finite budget. Measuring either output alone would miss part of the algorithm.
+
+We restrict the claims to two published checkpoints, a family of independently trained contact variants, and the stated test scenes. The 60 starts in our main experiment come from one trajectory per checkpoint. We use pairwise comparisons, contiguous time blocks and individual failures throughout. We do not interpret neighboring frames as independent runs.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.97\textwidth]{figures/schematic.pdf}
+\caption{\textbf{Two ways to probe the same optimizer.} In a frozen-state probe, we multiply only the historical gradient $h$ by $e^t$, mix direction and scale outputs from the original and perturbed passes, and measure the proposed step. In a closed-loop intervention, we also execute the bottom path. Each policy receives the history and gradient resulting from its own earlier actions.}
+\label{fig:scheme}
+\end{figure*}
+
+\section{Optimization setting and prior work}
+
+\paragraph{Learned updates.}
+Recurrent optimizers use a sequence of observations to adapt a parameter update \citep{andrychowicz}. Separation of step magnitude from a normalized input is a long-standing design choice \citep{wichrowska}. For physical systems, Metamizer uses successive gradients and a previous update to infer corrections \citep{metamizer}. Invariance to an overall rescaling of the objective is a useful constraint on such a design \citep{castera}. We ask which comparisons between successive gradients remain observable after normalization.
+
+\paragraph{Interpreting a learned solver.}
+Reverse engineering learned optimizers has identified mechanisms resembling classical algorithms by examining how their updates change under controlled inputs \citep{reverse}. NeDO's own analysis compares the energy removed by alternative directions at matched positions \citep{zhou2026}. Our intervention holds the current gradient, previous displacement, graph and incoming scales fixed. This distinguishes a response to the \emph{magnitude} of history from a response to a change in its spatial orientation. We separately test whether the measured sensitivity matters over a sequence of steps.
+
+\paragraph{The problem inside one time step.}
+In a smooth region of an implicit Euler solve, write the incremental potential as
+\begin{equation}
+ E(x)=\tfrac{1}{2\Delta t^2}\norm{x-\widehat x}_M^2
+       + E_{\rm int}(x)+E_{\rm contact}(x).
+\end{equation}
+Here $\widehat x$ includes the inertial prediction and prescribed loading, $M$ is the mass matrix, and $x$ collects free vertex positions. Write $g_k=\nabla E(x_k)$. For the published checkpoints we measure the norm of this energy gradient using the released evaluator. In our primal--dual experiments, contact multipliers enter the balance equation independently. We introduce a separate observable for those runs in Section~\ref{sec:swap}.
+
+\section{What the network can observe}
+\label{sec:obs}
+
+We analyze the standalone implementation at revision \texttt{5f9e94f} \citep{release}. The paper describes a longer history in its main configuration \citep{zhou2026}. The two released weight files used here have nine input channels per vertex, corresponding to the current gradient, one previous gradient and one previous displacement. Our conclusions refer to this executable configuration.
+
+Let $h=g_{k-1}$, $p=x_k-x_{k-1}$ and $s$ be the incoming three-axis scale. For $N$ free vertices write $R(g)=\norm{g}_2/\sqrt{3N}$. With broadcast coordinate arithmetic, the input is
+\begin{equation}
+ X=\chi\!\left[\frac{g}{R(g)},\frac{h}{R(g)},\frac{p}{s}\right],
+ \qquad \chi(z)=10\tanh(z/10).
+ \label{eq:features}
+\end{equation}
+We suppress masks and numerical floors when denominators are positive and away from underflow. A one-hop graph network produces vertex features $H_i\in\mathbb R^{96}$. Denote the two readouts by $D$ and $S$. With $\ell=\log s$,
+\begin{align}
+ u_i&=\tanh D(H_i), \qquad \bar H=N^{-1}\textstyle\sum_i H_i,\\
+ a&=2\tanh(S(\bar H)/2)-1,\\
+ \ell^+&=\max(-20,\ell+a), \qquad d_i=e^{\ell^+}\odot u_i.
+ \label{eq:action}
+\end{align}
+All vertices in our probe are free. $d$ is the raw proposal. Geometry handling can alter the applied displacement, which is what subsequent iterations observe. The scale integrates its increments in log coordinates. Each $u_i$ lies in a cube. Its norm can vary even with constant $\ell^+$.
+
+\subsection{A scalar retained by shared normalization}
+
+For $c>0$, the change $(g,h)\mapsto(cg,ch)$ leaves Equation~\eqref{eq:features} unchanged. In contrast, the RMS of the second block before soft clipping is
+\begin{equation}
+ \rho=R(h)/R(g).
+\end{equation}
+This is a relative measurement of progress. A large $\rho$ means the gradient norm just decreased. It does not specify the curvature of the whole system. The following example shows exactly what is lost by separately normalizing the two gradients.
+
+\begin{proposition}
+For a strictly convex scalar quadratic, at two distinct iterates with nonzero gradients, shared normalization together with the previous displacement in scale units determines the Newton correction in those units. Separate normalization of the two gradients can map distinct corrections to the same observation.
+\end{proposition}
+\begin{proof}
+For $E(x)=A x^2/2-bx$ with $A>0$, $g-h=Ap$. The correction divided by $s$ is
+\begin{equation}
+ -\frac{g}{As}=\frac{g}{h-g}\frac{p}{s}.
+ \label{eq:scalar}
+\end{equation}
+The common divisor cancels. The soft clip is injective in exact arithmetic. Now take $g=1$, $p=-1$, $s=1$ and $h\in\{2,4\}$. Both cases arise at $x_k=0$ with $b=-1$ and $A=1$ or $3$. Separate normalization gives identical positive gradient signs, yet the corrections are $-1$ and $-1/3$.
+\end{proof}
+
+The statement concerns information available to a policy. It gives no guarantee that the bounded readout realizes Equation~\eqref{eq:scalar}. In several dimensions, $g-h$ determines at most one action of an average Hessian along $p$, the basis of secant reasoning \citep{nocedal}. If the multipliers, contacts or time-step target change, their effects enter the gradient difference too. This is why we intervene within a time step and examine the first update separately.
+
+\subsection{Separating the two contributions to step length}
+\label{sec:decomp}
+
+Let $t$ change the historical input to $e^t h$. Hold all other inputs fixed and define $L(t)=\log\norm{d(t)}_F$. For axis $a$, let $s_a^+$ denote the new scale and
+$w_a=(s_a^+)^2\norm{u_{:a}}_2^2/\norm{d}_F^2$.
+For a nonzero step away from the scale floor, direct differentiation gives
+\begin{align}
+ L'(t)&=\underbrace{\sum_a w_a\,\partial_t\ell^+_a}_{\text{scale contribution}} \nonumber\\
+ &\quad+\underbrace{\frac{\sum_a (s_a^+)^2
+ \langle u_{:a},\partial_t u_{:a}\rangle}{\norm{d}_F^2}}_{\text{direction contribution}}.
+ \label{eq:elastic}
+\end{align}
+The second term can change step length without rotating the update. Averaging three log-scale increments would assign equal weight to axes carrying different amounts of motion.
+
+For finite changes, let $L_{ij}$ denote log length using the direction from state $i$ and the scale from state $j$, where 0 is the original input and 1 the intervention. Average over the two orders of replacement,
+\begin{align}
+ B_D &=\tfrac12[(L_{10}-L_{00})+(L_{11}-L_{01})],\\
+ B_S &=\tfrac12[(L_{01}-L_{00})+(L_{11}-L_{10})].
+\end{align}
+Then $B_D+B_S=L_{11}-L_{00}$ exactly. This allocation splits the finite interaction evenly. Infinitesimally the contributions approach the two terms of Equation~\eqref{eq:elastic} after division by $t$. We estimate each derivative by the central difference of $B$ at $t=\pm\log(1.01)$. These are interventions on outputs of a shared encoder. They do not assume independent parameters.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.96\textwidth]{figures/response.pdf}
+\caption{\textbf{A directional output also regulates length.} Each mark is the median log step-length response to a change in log historical gradient magnitude at fixed state. Bars span the 10th to 90th percentiles over 60 starts. Negative values mean a larger previous gradient shortens the proposal. The contributions sum exactly for each observation. Their marginal medians need not add.}
+\label{fig:response}
+\end{figure*}
+
+\section{What controls an individual step?}
+\label{sec:step}
+
+\paragraph{Design.}
+We use the released weights dated December 5 and 8, denoted 05 and 08. Five $51\times51$ cloth meshes drape over a sphere of radius 0.2 m. After settling, the sphere turns through one revolution in two seconds. Both friction coefficients are 0.6 and $\Delta t=1/300$ s. At frames 605, 615, $\ldots$, 1195 we record the inputs and proposals at updates 2, 5 and 15 from each checkpoint's own trajectory. We obtain 360 optimizer states. The three indices sample early, intermediate and final responses without using the cross-frame history at update 1.
+
+We recompute both outputs on CPU from the frozen observations. Across the six checkpoint--iteration groups the median relative difference between the unmodified CPU proposal and the recorded fused GPU proposal ranges from 0.23\% to 0.64\%. Both sides of every finite difference use the same CPU implementation. This removes a constant CPU--GPU offset from the comparison. We also use much larger perturbations to check the direction of the effect.
+
+\paragraph{Local response.}
+The estimated elasticity is negative in all 360 observations (Figure~\ref{fig:response}). For 05 the median changes from $-1.086$ at step 2 to $-0.424$ at step 15. For 08 it changes from $-0.836$ to $-0.477$. The absolute direction contribution exceeds the absolute scale contribution in 354 cases. A larger previous gradient at fixed current gradient therefore acts as a signal to shorten the next proposal, with the strongest sensitivity early in the solve.
+
+\paragraph{Finite response and asymmetry.}
+Doubling $h$ at update 5 gives median step-length ratios of 0.654 and 0.616. The median direction cosines relative to the unchanged proposal remain 0.964 and 0.959. The output changes much more in length than these near-parallel vectors might suggest. Halving $h$ gives ratios of 1.401 and 1.389. The response depends on the sign and size of the perturbation. At update 15, doubling $h$ makes the direction contribution larger in all 60 starts per checkpoint, whereas halving it gives only 14 and 18 such starts. The local ordering of the two contributions does not extend to every finite intervention.
+
+These observations admit a simple interpretation. At a fixed current gradient, a large historical gradient means that the previous move accomplished a large change in force. On a scalar quadratic with aligned positive gradients and $h>g$, Equation~\eqref{eq:scalar} predicts a smaller correction as $h$ increases. The agreement is qualitative. Gradient rotations, contact changes and multiple stiffness modes preclude inferring a scalar Newton rule from the sign alone.
+\input{results}

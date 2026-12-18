@@ -1,5 +1,7 @@
 # NeDO-FB
 
+**[What Has NeDO Learned? An Optimization Perspective](paper/NeDO-optimization.pdf)** · [LaTeX and reproducibility guide](paper/README.md)
+
 See the [research archive](research/README.md) for contact ablations, controller interventions, fixed-frame residuals, geometry checks and timing data.
 
 Use [the NeDO-FB training and evaluation guide](training/nedo_fb/README.md)
