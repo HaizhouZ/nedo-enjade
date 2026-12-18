@@ -6,10 +6,12 @@ outputs/
 .cache/
 .DS_Store
 
-.enjade-training/
 wandb/
 .env
 *.npz
 *.zip
 
+
+# Local generated datasets and native training builds (including symlinks)
+.enjade-training
 data-fb/

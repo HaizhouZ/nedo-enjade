@@ -5,7 +5,26 @@ from nedo.nn.network import MIN_LOG_SCALE, MeshGraph, node_features
 from nedo.state import History
 
 
-def packed_updates(network, encode, inputs, *, graph_type=MeshGraph, feature_builder=None):
+class HeadGradient(torch.autograd.Function):
+    """Normalize each mesh at each head, then average over the sampled batch."""
+
+    @staticmethod
+    def forward(ctx, value, sizes):
+        ctx.sizes = sizes
+        return value
+
+    @staticmethod
+    def backward(ctx, gradient):
+        parts = gradient.split(ctx.sizes)
+        peaks = torch.stack(torch._foreach_norm(parts, float("inf")))
+        scaled = torch._foreach_div(parts, torch.where(peaks > 0, peaks, 1.).unbind())
+        norms = torch.stack(torch._foreach_norm(scaled, 2))
+        denom = torch.where(norms > 0, norms, 1.) * len(parts)
+        return torch.cat(torch._foreach_div(scaled, denom.unbind())), None
+
+
+def packed_updates(network, encode, inputs, *, graph_type=MeshGraph, feature_builder=None,
+                   head_norm=False):
     if not inputs:
         return []
     sizes = [item["gradient"].shape[1] for item in inputs]
@@ -33,6 +52,9 @@ def packed_updates(network, encode, inputs, *, graph_type=MeshGraph, feature_bui
     hidden, directions = encode(features, graph)
     means = torch.stack([part.mean(dim=0) for part in hidden.split(sizes)])
     controls = network.scale_controller(means)
+    if head_norm:
+        directions = HeadGradient.apply(directions, sizes)
+        controls = HeadGradient.apply(controls, [1] * len(sizes))
     previous = torch.stack([item["history"].log_scale for item in inputs])
     scales = (previous + controls[:, None, None, :].to(previous.dtype)).clamp_min(MIN_LOG_SCALE)
     updates = torch._foreach_mul(

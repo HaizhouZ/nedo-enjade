@@ -6,8 +6,8 @@ import sys
 import numpy as np
 
 
-def activate():
-    root = Path(__file__).resolve().parents[1] / ".enjade-training"
+def activate(root=None):
+    root = Path(__file__).resolve().parents[1] / ".enjade-training" if root is None else Path(root).resolve()
     if not (root / "ready").exists():
         raise RuntimeError("Build the pair-contact kernels with training/build_pair_contact.py")
     if "enjade" in sys.modules and not Path(sys.modules["enjade"].__file__).is_relative_to(root):

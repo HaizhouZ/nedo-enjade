@@ -5,6 +5,7 @@ import math
 import torch
 
 from nedo.state import Control
+from training.fb.yielding import pause_if_requested
 
 
 @torch.no_grad()
@@ -25,6 +26,7 @@ def validate_checkpoint(checkpoint, network, build_case, cases=4, *, track_stret
             control = Control(instance.bodies[frame], instance.bodies[frame + 1])
             solver.prepare(state, control)
             for iteration in range(solver.config.iterations):
+                pause_if_requested(torch.cuda.synchronize)
                 if iteration and instance.needs_refresh(state.candidate):
                     state.collision_snapshot = solver.detect(state.candidate)
                 inputs = solver.network_inputs(state, state.candidate)

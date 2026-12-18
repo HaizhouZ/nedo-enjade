@@ -285,7 +285,7 @@ def _compiled(device, threads):
 
 
 @torch.no_grad()
-def contact_gradients(instances, candidates, gradients, *, threads=128, energies=None):
+def contact_gradients(instances, candidates, gradients, *, threads=128, energies=None, contact_scale=1.):
     descriptors, settings = [], []
     for index, (instance, x, gradient) in enumerate(zip(instances, candidates, gradients)):
         state, solver = instance.state, instance.solver
@@ -302,7 +302,7 @@ def contact_gradients(instances, candidates, gradients, *, threads=128, energies
                            + [len(faces) if nvt else 0, len(edges) if nee else 0, nvt, nee,
                               energies[index].data_ptr() if energies is not None else 0])
         friction = material.friction if material.cloth_friction is None else material.cloth_friction
-        settings.append((config.cloth_contact_radius, config.cloth_contact_stiffness, friction,
+        settings.append((config.cloth_contact_radius, config.cloth_contact_stiffness * contact_scale, friction,
                          config.friction_eps * config.dt, solver.config.edge_eps))
     if descriptors:
         device = candidates[0].device

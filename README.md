@@ -1,9 +1,11 @@
-# NeDO with enjade FB contact
+# NeDO-FB
 
-This fork adds the enjade training pipeline to [upstream NeDO](https://github.com/zhojyu/nedo).
-See the [500k training instructions](training/fb/README.md) for the recorded dataset,
-compiled trainer, validation and checkpoints. The original NeDO demo below uses
-the upstream checkpoint and contact model.
+Use [the NeDO-FB training and evaluation guide](training/nedo_fb/README.md)
+for the current protocol, `nedo-fb-natural-linear-v1`. The single entry point is
+`python -m training.nedo_fb`. Older experiments in `train.py`, `training/fb`
+and `training/soc_energy` are retained for historical checkpoints only.
+
+The original NeDO demo below uses the upstream checkpoint and contact model.
 
 # Neural Deformable Optimizer
 

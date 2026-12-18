@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import signal
 import subprocess
@@ -42,6 +43,38 @@ with (root / "gpu-watch.jsonl").open("a", buffering=1) as report:
         if used is not None:
             peak = max(used, peak)
             if used >= limit_mib:
+                # Total memory includes other users. Give the worker a bounded
+                # checkpoint window only if another process group is present.
+                marker = os.getenv("GPU_YIELD_REQUEST")
+                if marker:
+                    try:
+                        pids = subprocess.check_output(
+                            ["nvidia-smi", "-i", "0", "--query-compute-apps=pid", "--format=csv,noheader,nounits"],
+                            text=True, timeout=2)
+                        other = False
+                        for pid in pids.split():
+                            try:
+                                if os.getpgid(int(pid)) == os.getpgrp():
+                                    continue
+                            except (ProcessLookupError, PermissionError):
+                                pass
+                            other = True
+                            break
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        other = False
+                    if other and os.getenv("GPU_HOLD_REQUEST"):
+                        # The guard enforces the pause deadline. Never count
+                        # another client's allocation as our worker's peak.
+                        time.sleep(.2)
+                        continue
+                    if other:
+                        pathlib.Path(marker).touch()
+                        try:
+                            child.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            stop()
+                            sys.exit(75)
+                        break
                 record(event="cap_triggered", used_mib=used, peak_mib=peak, cap_mib=limit_mib)
                 stop()
                 break

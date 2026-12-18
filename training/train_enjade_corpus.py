@@ -12,6 +12,7 @@ import time
 
 import numpy as np
 import torch
+from training.fb.yielding import pause_if_requested
 
 import sys
 if "--online-physics" in sys.argv:
@@ -491,6 +492,7 @@ def prepare_corrections(samples, network, optimizer, choose_step, *, native_grap
                 backend.advance(stage)
         energy_trace = [] if quadratic and diagnostics is not None and optimizer is None else None
         for attempt in range(count):
+            pause_if_requested(torch.cuda.synchronize)
             if full_capture is not None:
                 full_capture.replay()
                 if attempt % 8 == 7 and not active.any().item():
@@ -501,6 +503,7 @@ def prepare_corrections(samples, network, optimizer, choose_step, *, native_grap
                 with (gpu._suspend_capture_gc(), torch.cuda.graph(full_capture, stream=stream),
                       gpu.stream(gpu.Stream(handle=stream.cuda_stream))):
                     correction()
+                pause_if_requested(torch.cuda.synchronize)
                 full_capture.replay()
             else:
                 correction()

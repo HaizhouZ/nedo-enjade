@@ -1,4 +1,4 @@
-"""Train the official two-head optimizer with the post-trial physical energy."""
+"""Train the official two-head optimizer with the post-trial squared KKT residual."""
 import argparse
 from dataclasses import asdict, replace
 import json
@@ -13,7 +13,7 @@ import torch
 from nedo.config import inference_weights, load_checkpoint, save_checkpoint
 from nedo.train import runner
 
-OBJECTIVE = 'enjade-shell-energy-soc-v3'
+OBJECTIVE = 'enjade-equilibrium-soc-fb-v4'
 
 
 def train(output, steps):
@@ -48,6 +48,7 @@ def train(output, steps):
     mark = time.monotonic()
     last_step = start
     for step in range(start+1,steps+1):
+        fb.pause_if_requested(torch.cuda.synchronize)
         rate = runner.learning_rate(cfg.train,step)
         optim.set_lr(rate)
         ids = torch.randperm(len(pool.episodes),generator=generator)[:batch_size].tolist()

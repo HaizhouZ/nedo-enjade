@@ -43,11 +43,16 @@ def fixture(channel):
     class Bulk:
         r = zeros((2,3))
         value = zeros(())
-        def __call__(self):
-            self.r.copy_(op.x)
+        mass = op.x.new_ones((2,1))
+        dt = op.x.new_ones(1)
+        bias = zeros((2,3))
+        def force_only(self):
+            self.r.copy_(op.x + self.bias)
             self.value.copy_(.5 * op.x[0].square().sum())
 
     op.free = Bulk()
+    op.eq_seed = torch.zeros_like(op.x)
+    op.shell = SimpleNamespace(apply=lambda x, seed, out: None)
     world = SimpleNamespace(sel=ints(1).long(), idx=ints(1).long())
     operator = Operator.__new__(Operator)
     operator.contacts = {0:op}
@@ -71,8 +76,9 @@ def check(channel, slip):
         if freeze_recovery:
             op.old[:,8:17].zero_()
             op.po[:,3:].zero_()
-        loss, grad, bulk, normal, tangent, residual = operator.score(world, None)
-        torch.testing.assert_close(loss, bulk+normal+tangent, rtol=0, atol=0)
+        loss, grad, equilibrium, normal, tangent, residual = operator.score(world, None)
+        torch.testing.assert_close(loss, equilibrium+normal+tangent, rtol=0, atol=0)
+        torch.testing.assert_close(equilibrium, .5 * residual.square().sum((1,2)))
         assert (residual[0,0]-op.free.r[0]).norm().item() > .01
         return loss.item(), grad[0,0].clone()
 
@@ -90,7 +96,34 @@ def check(channel, slip):
     assert relative < 2.e-3 and recovery > 1.e-5
 
 
+def check_loaded_equilibrium(channel):
+    op, world, operator = fixture(channel)
+    # Exactly representable hard-branch fixture: gap=-width, lambda=1, J=1.
+    op.x.zero_()
+    op.x[0,0] = -1/32
+    op.i.view(torch.float32)[0,Field.fb_inverse] = .5
+    for field in (Field.mesh_width,Field.plane_width):
+        op.i.view(torch.float32)[0,field] = 1/32
+    op.inputs[5].fill_(.5)
+    op.plane[3].fill_(.5)
+    op.inputs[3][:3].copy_(op.x.new_tensor([1.,0.,0.]))
+    op.plane[2][0,0,:3].copy_(op.x.new_tensor([1.,0.,0.]))
+    op.apply(op.g,torch.zeros_like(op.x),1)
+    for bulk in (1.,0.):
+        op.free.bias[0,0]=bulk+1/32
+        op.apply(op.g,op.x,2)
+        loss,g,eq,a,b,r=operator.score(world,None)
+        expected=bulk-1.
+        torch.testing.assert_close(r[0,0],op.x.new_tensor([expected,0.,0.]))
+        torch.testing.assert_close(a+b,torch.zeros_like(a),atol=1.e-12,rtol=0)
+        torch.testing.assert_close(loss,op.x.new_tensor([.5*expected**2]))
+        torch.testing.assert_close(g[0,0],op.x.new_tensor([5.*expected,0.,0.]))
+        print(channel,'loaded: bulk',bulk,'equilibrium',r[0,0,0].item(),
+              'merit',loss.item(),'gradient',g[0,0,0].item(),flush=True)
+
+
 if __name__ == '__main__':
     for channel in ('mesh','plane'):
+        check_loaded_equilibrium(channel)
         for slip in (.03,.28):
             check(channel,slip)

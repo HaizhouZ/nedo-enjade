@@ -8,7 +8,7 @@ from enjade.common.fields import Field
 
 @triton.jit
 def _vertices(X, TARGET, MASS, DT, OFFSETS, INCIDENCE, FORCES, GRAD, SUMS,
-              N, FREE, FORCE_STRIDE, B: tl.constexpr):
+              N, FREE, FORCE_STRIDE, B: tl.constexpr, ENERGY: tl.constexpr=True):
     row = tl.program_id(0) * B + tl.arange(0, B)
     i = tl.minimum(row, N-1)
     lo = tl.load(OFFSETS+i)
@@ -22,8 +22,10 @@ def _vertices(X, TARGET, MASS, DT, OFFSETS, INCIDENCE, FORCES, GRAD, SUMS,
             code = tl.load(INCIDENCE+lo+j, lo+j<hi, 0)
             grad -= tl.load(FORCES+(3*(code%4)+axis)*FORCE_STRIDE+code//4, lo+j<hi, 0.)
         tl.store(GRAD+3*i+axis, grad, row<N)
-        energy += .5*m*dx*dx
-    tl.store(SUMS+tl.program_id(0), tl.sum(tl.where(row<FREE, energy, 0.), 0))
+        if ENERGY:
+            energy += .5*m*dx*dx
+    if ENERGY:
+        tl.store(SUMS+tl.program_id(0), tl.sum(tl.where(row<FREE, energy, 0.), 0))
 
 
 @triton.jit
@@ -113,6 +115,10 @@ class ClothBulkEnergy:
         self.parts = self.partials.split([triton.cdiv(k,128) for k in sizes])
         assert self.forces.stride(1)==self.factors.stride(1)==1
         assert all(t.is_contiguous() for t in (x,table,self.offsets,self.incidence,*self.priors))
+
+    def force_only(self):
+        _vertices[(len(self.parts[0]),)](self.x,self.target,self.mass,self.dt,self.offsets,
+            self.incidence,self.forces,self.r,self.parts[0],len(self.x),self.n,self.forces.stride(0),128,False)
 
     def __call__(self):
         _vertices[(len(self.parts[0]),)](self.x,self.target,self.mass,self.dt,self.offsets,

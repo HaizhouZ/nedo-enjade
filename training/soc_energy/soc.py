@@ -81,7 +81,15 @@ def merit(g,x,y,L,u,v,c,q,w,mu):
     fy=zy/tl.maximum(sp+sm,1.e-30)-j-r
     radial=ex*fx+ey*fy
     vp=(f+radial)/tl.maximum(sp,1.e-30)
-    vm=tl.where(sm>1.e-6*sp,(f-radial)/tl.maximum(sm,1.e-30),0.)
+    # In the smaller eigenspace evaluate 1 - (a_minus+b_minus)/sigma.
+    # Subtracting the final residual components here loses the derivative
+    # near a sliding contact. sigma is a norm, including both transverse terms.
+    a_minus=a-(ex*h+ey*j)
+    b_minus=b-(ex*p+ey*r)
+    h_perp=ey*h-ex*j
+    p_perp=ey*p-ex*r
+    sigma=tl.sqrt(a_minus*a_minus+b_minus*b_minus+h_perp*h_perp+p_perp*p_perp)
+    vm=tl.where(norm>0.,tl.where(sigma>0.,1.-(a_minus+b_minus)/tl.maximum(sigma,1.e-30),0.),vp)
     v0=.5*(vp+vm)
     vt=.5*(vp-vm)
     vx=ex*vt+(fx-ex*radial)/tl.maximum(s0,1.e-30)
@@ -151,10 +159,10 @@ def block(B,i,n,dy,g,lam,c,q,w,mu,ok):
 def kt(B,i,v):
     return dot(load3(B,12*i+3,1),v),dot(load3(B,12*i+6,1),v),dot(load3(B,12*i+9,1),v)
 @triton.jit
-def post(n,dy,g,lam,c,q,w,mu):
+def post(n,dy,g,lam,c,q,w,mu,eq_seed):
     t,b=basis(n)
     gg,gx,gy,gl,gu,gv,f0,f1=merit(g,dot(t,dy),dot(b,dy),dot(n,lam),dot(t,lam),dot(b,lam),c,q,w,mu)
-    return vec(n,t,b,gg,gx,gy),vec(n,t,b,gl,gu,gv),f0,f1
+    return vec(n,t,b,gg,gx,gy),add(vec(n,t,b,gl,gu,gv),mul(eq_seed,-1.)),f0,f1
 # MODE 0 initializes a timestep, 1 recovers, 2 publishes next Schur RHS,
 # 3 differentiates the physical post-trial merit. Cache the original stencil.
 @triton.jit
@@ -199,7 +207,7 @@ def mesh(X,I,Status,Rows,Keys,State,Data,C,P,B,Old,OK,D,G,R,M,CAP:tl.constexpr,N
                 same=active&(tl.load(Keys+s)==tl.load(OK+s))&(tl.load(Keys+s+CAP)==tl.load(OK+s+CAP))
                 lam=(tl.load(Old+20*s+17,same,0.),tl.load(Old+20*s+18,same,0.),tl.load(Old+20*s+19,same,0.))
             if MODE==3 or MODE==4:
-                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu)
+                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu,relative(D,P,s,N))
                 scatter(G,P,s,gx,active,N)
                 via=mul((dot(load3(Old,20*s+8,1),adj),dot(load3(Old,20*s+11,1),adj),dot(load3(Old,20*s+14,1),adj)),-1.)
                 scatter(G,Old,s,via,same,N)
@@ -262,7 +270,7 @@ def planes(X,I,S,Table,Active,State,C,Rec,B,Old,Live,D,G,R,M,N,PS:tl.constexpr,R
                 same=ok&(tl.load(Live+s)!=0)
                 lam=(tl.load(Old+12*s,same,0.),tl.load(Old+12*s+1,same,0.),tl.load(Old+12*s+2,same,0.))
             if MODE==3 or MODE==4:
-                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu)
+                gx,adj,m0,m1=post(n,dy,g,lam,tl.maximum(c,1.e-20),q,w,mu,load3(D,3*i,1))
                 via=kt(Old,s,adj)
                 for j in tl.static_range(3):
                     tl.atomic_add(G+3*i+j,gx[j]-tl.where(same,via[j],0.),mask=ok)
@@ -290,7 +298,10 @@ class Contact:
         self.inputs=tuple(map(view,(w.status,h.rows,h.keys,h.state,h.data,co.compliance,o.assembly.contact_inputs)))
         self.plane=tuple(map(view,(p.table,p.active,p.state,p.compliance,p.recovered)))
         self.p=self.plane[1].shape[0]
+        from shell_vjp import ShellDerivative
         self.free=ClothBulkEnergy(o,self.x,n)
+        self.shell=ShellDerivative(o,n)
+        self.eq_seed=torch.zeros_like(self.x)
         self.g=torch.zeros_like(self.x)
         self.rhs=torch.zeros_like(self.x)
         self.B=self.x.new_zeros(self.cap,12)
@@ -304,7 +315,7 @@ class Contact:
         o.contact_recovery.calls=()
     def apply(self,out,d,mode):
         if mode in (0,2):
-            self.free()
+            self.free.force_only()
             out.copy_(-self.free.r)
             self.rhs.copy_(out)
         elif mode==1:
@@ -331,12 +342,16 @@ class Operator:
         def gather(a):
             return torch.stack(list(a)).index_select(0,sel).index_select(1,idx)
         r=-gather(op.rhs for op in self.contacts.values())
-        # The full equilibrium residual remains a diagnostic. Seed the bulk
-        # derivative from the native shell and inertia forces. Mode 3 adds both
-        # the direct SOC derivative and its VJP through multiplier recovery.
+        # rhs was assembled at the trial as -bulk_grad + J_post^T lambda.
+        # Pinned entries of the loss cotangent stay zero, including contacts
+        # between free and prescribed vertices.
         for op in self.contacts.values():
-            op.apply(op.g,op.x,3)
-        vjp=gather(op.free.r + op.g for op in self.contacts.values())
+            seed = op.eq_seed
+            torch.neg(op.rhs[:op.n], out=seed[:op.n])
+            op.apply(op.g,seed,3)
+            op.g[:op.n].add_(op.free.mass[:op.n] * seed[:op.n] / op.free.dt.square())
+            op.shell.apply(op.x,seed,op.g)
+        vjp=gather(op.g for op in self.contacts.values())
         a,b=torch.stack([op.metric for op in self.contacts.values()]).index_select(0,sel).unbind(1)
-        bulk=torch.stack([op.free.value for op in self.contacts.values()]).index_select(0,sel)
-        return bulk+a+b,vjp,bulk,a,b,r
+        equilibrium = 0.5 * r.square().sum(dim=(1, 2))
+        return equilibrium+a+b,vjp,equilibrium,a,b,r

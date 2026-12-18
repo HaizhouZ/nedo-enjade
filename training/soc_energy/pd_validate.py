@@ -33,15 +33,16 @@ def evaluate(weights, path):
         world.prepare([0],[0])
         probe=sample.probe
         for outer in range(1,16):
+            fb.pause_if_requested(torch.cuda.synchronize)
             world.step(False)
             q,_,d,a,b,r=world.local.score(world,world.force())
             valid=bool(world.result[0].item()) and bool(torch.isfinite(q).all())
             row=dict(family=family,frame=sample.check['frame'],clip=str(sample.clip),
                      outer=outer,valid=valid)
             if valid:
-                row.update(loss=q.item(),force_rms_N=r.square().sum(-1).mean().sqrt().item(),
+                row.update(merit=q.item(),force_rms_N=r.square().sum(-1).mean().sqrt().item(),
                            soc_J=(a+b).item())
-                row['bulk_J']=d.item()
+                row['equilibrium_half_sq_N2']=d.item()
             records.append(row)
             if not valid:break
         torch.cuda.synchronize()

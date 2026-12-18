@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from training.fb.yielding import requested
 import subprocess
 import sys
 
@@ -65,7 +66,12 @@ def main():
         if monitor:
             directory = output if module == 'train' else output / 'fixed47'
             cmd = [sys.executable, HERE / 'watch.py', directory, '18432', *cmd]
-        subprocess.run(cmd, cwd=output, env=env, check=True)
+        if requested():
+            raise SystemExit(75)
+        result = subprocess.run(cmd, cwd=output, env=env)
+        if result.returncode == 75 and requested():
+            raise SystemExit(75)
+        result.check_returncode()
 
     checkpoint = output / 'checkpoint.pt'
     previous = -1
@@ -96,4 +102,9 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except SystemExit as exc:
+        if exc.code == 75 and requested():
+            os._exit(75)
+        raise

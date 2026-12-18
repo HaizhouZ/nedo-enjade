@@ -209,7 +209,7 @@ def _transfer(value, dtype, device):
 
 
 @torch.no_grad()
-def batch_gradient(instances, candidates, *, cute_contact=None, energies=None):
+def batch_gradient(instances, candidates, *, cute_contact=None, energies=None, contact_scale=1.):
     gradients = [torch.empty_like(x) for x in candidates]
     pointers, sizes, params = [], [], []
     for instance, candidate, out in zip(instances, candidates, gradients):
@@ -226,7 +226,7 @@ def batch_gradient(instances, candidates, *, cute_contact=None, energies=None):
         pointers.append([tensor.data_ptr() for tensor in tensors] + [0] + contact)
         sizes.append((len(candidate), len(faces), len(hinges), planes, dm.stride(1), dm.stride(2)))
         bulk, slope = _stretching_coefficients(material)
-        params.append((config.dt, config.gravity, config.body_contact_radius, config.body_contact_stiffness,
+        params.append((config.dt, config.gravity, config.body_contact_radius, config.body_contact_stiffness * contact_scale,
                        material.friction, config.friction_eps * config.dt, material.tri_ke, bulk, slope))
 
     device = candidates[0].device
@@ -243,7 +243,7 @@ def batch_gradient(instances, candidates, *, cute_contact=None, energies=None):
             _elastic_forces[(triton.cdiv(count, block), group)](
                 pointer_rows, size_rows, arguments, energies, block, hinges, energies is not None, enable_fp_fusion=False)
     if cute_contact is not None:
-        cute_contact(instances, candidates, gradients, energies=energies)
+        cute_contact(instances, candidates, gradients, energies=energies, contact_scale=contact_scale)
     else:
         for instance, candidate, out in zip(instances, candidates, gradients):
             state = instance.state

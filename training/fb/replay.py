@@ -3,6 +3,7 @@ import gc, json, sys, time, math
 from pathlib import Path
 start=time.perf_counter()
 import torch
+from training.fb.yielding import pause_if_requested
 from enjade.common import runtime as gpu
 from training.distill_smcg import sample_at, CompiledNetwork, make_curvature_head, RecordedRolloutSampler
 from training.train_enjade_corpus import prepare_corrections
@@ -72,6 +73,7 @@ with gpu.stream(gpu.Stream(handle=torch.cuda.current_stream().cuda_stream)), Exi
             initial=initials[step]
             t=time.perf_counter()
             for j,name in enumerate(order):
+                pause_if_requested(torch.cuda.synchronize)
                 if loaded!=(step,name):
                     a,b=device[name]
                     net.original.load_state_dict(a)

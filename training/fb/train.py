@@ -21,6 +21,7 @@ if "--online-physics" in sys.argv:
 from enjade.common import runtime as gpu
 from nedo.nn.network import LearnedOptimizer
 from training.fb.muon import BatchedMuon
+from training.fb.yielding import checkpoint_if_requested, pause_if_requested
 from training.batched_muon import TorchMuon
 from training.clothtransformer_data import SUBSETS
 from training.clothtransformer_online import OnlineClothTransformer, SampleExhausted
@@ -472,6 +473,7 @@ def prepare_corrections(samples, network, optimizer, choose_step, *, native_grap
                 backend.advance(stage)
         energy_trace = [] if quadratic and diagnostics is not None and optimizer is None else None
         for attempt in range(count):
+            pause_if_requested(torch.cuda.synchronize)
             if full_capture is not None:
                 full_capture.replay()
                 if attempt % 8 == 7 and not active.any().item():
@@ -485,6 +487,7 @@ def prepare_corrections(samples, network, optimizer, choose_step, *, native_grap
                 with (gpu._suspend_capture_gc(), torch.cuda.graph(full_capture, stream=stream,pool=network.shared_pool),
                       gpu.stream(gpu.Stream(handle=stream.cuda_stream))):
                     correction()
+                pause_if_requested(torch.cuda.synchronize)
                 full_capture.replay()
             else:
                 correction()
@@ -884,6 +887,8 @@ def main():
         stream = gpu.Stream(handle=torch.cuda.current_stream().cuda_stream)
         with gpu.stream(stream), (args.output / "metrics.jsonl").open("a", buffering=1) as log:
             while step < worker_end:
+                pause_if_requested(torch.cuda.synchronize)
+                checkpoint_if_requested(save)
                 start=time.perf_counter()
                 source, left = rotation.peek()
                 group_end = left == 1 and chunk==4
@@ -1088,6 +1093,12 @@ def main():
 if __name__ == "__main__":
     import traceback, os
     try: main()
+    except SystemExit as exc:
+        # The checkpoint has been replaced and main's finally block has run.
+        # Match the normal worker exit without PyTorch interpreter teardown.
+        if exc.code == 75:
+            os._exit(75)
+        raise
     except Exception:
         traceback.print_exc()
         os._exit(1)

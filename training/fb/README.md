@@ -54,3 +54,40 @@ writes best-inference.pt. For optional W&B logging, install wandb and run
 with WANDB_ENTITY set. Use a unique output directory name for each W&B run.
 The archived model ZIP contains the selected 350k weights and 500k training
 state. Its saved paths refer to the original training machine.
+
+## Yield GPU 0 to other compute users
+
+For restartable training on a shared workstation without MPS, run from the
+repository root with the same data and output paths on every restart.
+
+```bash
+python -m training.fb.guard --resume-on-idle python -m training.fb.launch data-fb outputs/fb
+```
+
+The guard uses compute PIDs and a private process group. It queries NVML directly with a 5 ms sleep between checks while running.
+The polling interval is not a latency guarantee. Another client triggers a checkpoint request at a completed
+update boundary. After a 2 s grace period the guard terminates its process
+group, allowing up to 1 s before escalation. If interrupted during initialization,
+compilation or validation, the launcher uses the last complete checkpoint.
+In-memory rollouts are rebuilt. While waiting, the guard samples every 5 s
+and requires 60 s of observed idle time. A normal exit or an unrelated error
+stops supervision. This is best effort, not a reservation. It cannot prevent
+an allocation race or detect activity between polls. Only run trusted jobs
+that remain in their original process group and support automatic restart.
+
+To keep the CUDA context, graph and allocations resident during contention, run
+
+```bash
+python -m training.fb.guard --keep-memory python -m training.fb.launch data-fb outputs/fb
+```
+
+Before each correction or validation replay the worker checks for a pause.
+On request it synchronizes its
+CUDA streams and acknowledges the pause. It submits no further kernels until
+other compute clients have been absent for 60 seconds. This retains VRAM and
+may prevent another process from allocating memory. Use --resume-on-idle when
+other users need the memory too. If the worker does not acknowledge within 100 ms, the guard sends SIGTERM
+to its private process group and allows 50 ms before SIGKILL. This can lose
+progress since the last saved checkpoint. Already submitted kernels cannot
+be recalled. For hard deadlines, keep training off the controller GPU for
+the entire control session, including startup. An idle client with a live CUDA context still counts as busy.

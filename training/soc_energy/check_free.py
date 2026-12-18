@@ -77,7 +77,7 @@ def check():
         table[:,6].copy_(flags)
         if case!='combined':
             # Isolate shell derivatives from the much larger inertial force.
-            op.free.target[:op.n].copy_(op.x[:op.n])
+            op.free.mass[:op.n].zero_()
         if case=='membrane':
             table[nt:,6].zero_()
         elif case=='hinge':
@@ -91,19 +91,25 @@ def check():
         total,seed,_,a,b,_=w.local.score(w,w.force())
         x=op.x.detach().double().requires_grad_()
         energy=reference(x,op,owner)
-        grad,=torch.autograd.grad(energy,x)
-        relative=(seed[0].double()-grad[:op.n]).norm()/grad[:op.n].norm()
+        grad,=torch.autograd.grad(energy,x,create_graph=True)
+        merit=.5*grad[:op.n].square().sum()
+        vjp,=torch.autograd.grad(merit,x)
+        ref=vjp[:op.n].detach()
+        torch.testing.assert_close(total.double().squeeze(),merit,rtol=5.e-4,atol=1.e-7)
+        relative=(seed[0].double()-ref).norm()/ref.norm()
         direction=torch.zeros_like(x)
-        direction[:op.n]=grad[:op.n].detach()/grad[:op.n].norm()
-        h=1.e-6
-        slope=(reference(x.detach()+h*direction,op,owner)-reference(x.detach()-h*direction,op,owner))/(2*h)
+        direction[:op.n]=ref/ref.norm()
+        def reference_merit(point):
+            point=point.detach().requires_grad_()
+            g,=torch.autograd.grad(reference(point,op,owner),point)
+            return .5*g[:op.n].square().sum()
+        h=1.e-7
+        slope=(reference_merit(x+h*direction)-reference_merit(x-h*direction))/(2*h)
         actual=(seed[0].double()*direction[:op.n]).sum()
-        torch.testing.assert_close(actual,slope,rtol=5.e-4,atol=1.e-7)
-        print('fd_relative_error',float((actual-slope).abs()/slope.abs()))
-        print(case,'vertices',op.n,'energy_J',energy.item(),'production_J',total.item(),
-              'relative_gradient_error',relative.item(),'SOC_J',(a+b).item(),flush=True)
-        torch.testing.assert_close(total.double().squeeze(),energy,rtol=3.e-4,atol=1.e-7)
-        assert relative.item()<5.e-4 and (a+b).item()==0
+        torch.testing.assert_close(actual,slope,rtol=8.e-4,atol=1.e-7)
+        print(case,'force_merit',total.item(),'relative_gradient_error',relative.item(),
+              'FD_relative',float((actual-slope).abs()/slope.abs()),flush=True)
+        assert relative.item()<8.e-4 and (a+b).item()==0
 
 
 

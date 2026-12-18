@@ -2,6 +2,24 @@
 
 The trainer minimizes the incremental potential after each learned update. It uses the released 9-channel network and Warp force kernels, and passes the analytical gradient at the proposed positions into PyTorch. Each backward pass covers one optimization iteration. It normalizes the position gradient by its per-instance RMS, samples eight instances from a pool of twelve, disables DAT, and advances physical time after each instance's sampled iteration budget. The rollout curriculum unlocks longer horizons every 5,000 updates. Muon handles matrix weights and AdamW handles biases and normalization parameters, with cosine learning-rate decay for both.
 
+## Cubic contact ablations
+
+Run a 6,000-update pilot with the original 500,000-update cosine schedule and full-stiffness validation.
+
+```bash
+python train.py --production --data .cache/data --seed 317 --stop-after 6000 \
+  --save-every 6000 --validate-every 6000 --output outputs/cubic-heads --head-norm
+```
+
+Use separate output directories when comparing these independent switches against the default.
+
+- `--head-norm` normalizes the direction and log-scale adjoints separately per mesh and divides each by the sampled batch size. The earlier per-mesh RMS multiplier cancels in the two L2 normalizations for nonzero gradients. Forward predictions are unchanged for fixed weights.
+- `--official-optim` moves the last matrix of each head to AdamW, selects Muon's `match_rms_adamw` learning rate adjustment and sets both weight decays to 1e-6. Production retains batched Muon.
+- `--contact-ramp` scales body and cloth contact stiffness from 1/300 to 1 over 100,000 updates. Compare validation energies at full stiffness across runs.
+- `--stretch-reset` drops a continuing episode at the frame boundary if over 5% of edges exceed four times rest length. Completed episodes already reset.
+
+The garment list, sampling and collision kernels remain those of this reconstruction. Resume with the same switches.
+
 ## Data preparation
 
 From the repository root, download the public auxiliary packages and VTO T-shirt files using `bash training/fetch_data.sh`. The command requires `uv`, `curl`, `jq`, and `unzip`. The default destination is `.cache/data`. Use only the trusted upstream pickles and your own licensed SMPL files. The trainer reads the VTO pose and translation arrays and uses no simulated cloth trajectories as targets.

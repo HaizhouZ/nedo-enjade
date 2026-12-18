@@ -19,6 +19,7 @@ from nedo.nn.network import LearnedOptimizer, MeshGraph
 from nedo.solver.solver import Solver
 from nedo.state import Control, State
 from training.batch import packed_updates
+from training.fb.yielding import pause_if_requested, requested
 from training.batched_muon import BatchedMuon
 from training.contact_batch import ContactBatch
 from training.data import Body, apply_motion_windows, load_garments, load_motions
@@ -71,9 +72,12 @@ class Instance:
             return solver.network_inputs(state, state.candidate), control
         return {"history": state.history, "pinned": solver.model.pinned, "graph": solver.graph}, control
 
-    def proposal(self, control, update, history, measure, *, compute_gradient=True):
+    def proposal(self, control, update, history, measure, *, compute_gradient=True, contact_scale=1.):
         solver, state = self.solver, self.state
-        result = solver.evaluate_update(state, control, update, history, compute_energy=measure)
+        result = solver.evaluate_update(
+            state, control, update, history, compute_energy=measure,
+            body_stiffness=solver.model.config.body_contact_stiffness * contact_scale,
+            cloth_stiffness=solver.model.config.cloth_contact_stiffness * contact_scale)
         gradient = None
         if compute_gradient:
             gradient = solver.network_inputs(state, result.positions.detach())["gradient"][0]
@@ -174,10 +178,14 @@ def make_instance(step, config, network, garments, motions, bodies, builders, rn
 
 def train(args, topology_transform=None):
     device = resolve_device()
+    if args.limit_memory:
+        memory = torch.cuda.get_device_properties(device).total_memory
+        torch.cuda.set_per_process_memory_fraction(min(1., (16 * 2**30) / memory), device)
     run_steps = args.stop_after if args.stop_after is not None else args.steps
     rng = random.Random(args.seed)
     torch.manual_seed(args.seed)
     config = load_config(args.config)
+    recipe = {k: getattr(args, k) for k in ("head_norm", "official_optim", "contact_ramp", "stretch_reset")}
     dt_sampling = {"distribution": "log_uniform", "hz": list(RANDOM_DT_HZ)} if args.random_dt else None
     dt_rng = random.Random(args.seed + 24697)
     manifest = args.garments.read_text().splitlines()
@@ -222,13 +230,18 @@ def train(args, topology_transform=None):
             encode = torch.compile(encode, dynamic=True)
         else:
             network_forward = torch.compile(network, dynamic=True)
-    matrices = [p for p in network.parameters() if p.ndim == 2]
-    vectors = [p for p in network.parameters() if p.ndim != 2]
+    outputs = {id(p) for head in (network.direction_head, network.scale_head)
+               for p in head[-1].parameters()} if args.official_optim else set()
+    matrices, vectors = [], []
+    for p in network.parameters():
+        (matrices if p.ndim == 2 and id(p) not in outputs else vectors).append(p)
+    muon_kwargs = dict(weight_decay=1e-6, adjust_lr_fn="match_rms_adamw") if args.official_optim else {}
+    adam_kwargs = dict(weight_decay=1e-6) if args.official_optim else {}
     muon = BatchedMuon if args.batched_muon else torch.optim.Muon
     if args.optimizer_graph:
         optimizers = (
-            muon(matrices, lr=torch.tensor(1e-4, device=device)),
-            torch.optim.AdamW(vectors, lr=torch.tensor(1e-4, device=device), fused=True, capturable=True),
+            muon(matrices, **muon_kwargs, lr=torch.tensor(1e-4, device=device)),
+            torch.optim.AdamW(vectors, **adam_kwargs, lr=torch.tensor(1e-4, device=device), fused=True, capturable=True),
         )
         for optimizer in optimizers:
             optimizer.param_groups[0]["initial_lr"] = 1e-4
@@ -237,7 +250,7 @@ def train(args, topology_transform=None):
             for optimizer in optimizers]
         optimizer_graph = OptimizerGraph(optimizers, matrices + vectors, device)
     else:
-        optimizers = (muon(matrices, lr=1e-4), torch.optim.AdamW(vectors, lr=1e-4, fused=True))
+        optimizers = (muon(matrices, **muon_kwargs, lr=1e-4), torch.optim.AdamW(vectors, **adam_kwargs, lr=1e-4, fused=True))
         schedules = [torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.steps, eta_min=1e-7)
                      for opt in optimizers]
         optimizer_graph = None
@@ -252,6 +265,8 @@ def train(args, topology_transform=None):
         start_step = checkpoint["step"]
         if not 0 < start_step < run_steps or checkpoint["config"] != asdict(config):
             raise ValueError("Checkpoint step or configuration does not match this run")
+        if checkpoint.get("recipe", dict.fromkeys(recipe, False)) != recipe:
+            raise ValueError("Training recipe mismatch")
         if checkpoint.get("dt_sampling") != dt_sampling:
             raise ValueError("Checkpoint dt sampling does not match this run")
         if dt_sampling is not None:
@@ -269,6 +284,7 @@ def train(args, topology_transform=None):
     if motion_windows is not None:
         (args.output / "motion-windows.json").write_text(json.dumps(motion_windows, indent=2) + "\n")
     (args.output / "data.json").write_text(json.dumps({
+        "recipe": recipe, "seed": args.seed,
         "garments": [{"name": item.name, "vertices": len(item.rest), "faces": len(item.faces)}
                      for item in garments],
         "motions": {item.name: item.source for item in motions},
@@ -298,11 +314,17 @@ def train(args, topology_transform=None):
     metrics_path = args.output / "metrics.jsonl"
     with RunMonitor(args, asdict(config)) as monitor, metrics_path.open("w") as metrics:
         torch.cuda.synchronize(device)
+        stretch_resets = 0
         started = time.perf_counter()
         for step in range(start_step, run_steps):
+            pause_if_requested(torch.cuda.synchronize)
+            if requested():
+                raise SystemExit(75)
             for optimizer in optimizers:
                 optimizer.zero_grad(set_to_none=True)
             measure = step == 0 or (step + 1) % args.log_every == 0 or step + 1 == run_steps
+            scale = (1 / 300 + (1 - 1 / 300) * min(1., (step + 1) / 100000)
+                     if args.contact_ramp else 1.)
             indices = rng.sample(range(len(pool)), args.batch_size)
             refreshes = [pool[i].refresh_needed for i in indices]
             selected = [pool[i] for i in indices]
@@ -314,24 +336,24 @@ def train(args, topology_transform=None):
             if args.triton_physics:
                 for inputs_for_mesh, gradient in zip(
                     inputs, batch_gradient(selected, [instance.state.candidate for instance in selected],
-                                           cute_contact=cute_contact)
+                                           cute_contact=cute_contact, contact_scale=scale)
                 ):
                     inputs_for_mesh["gradient"] = gradient[None]
             with network_matmul(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
                 if packed:
                     updates = packed_updates(network, encode, inputs, graph_type=graph_type,
-                                             feature_builder=feature_builder)
+                                             feature_builder=feature_builder, head_norm=args.head_norm)
                 else:
                     updates = [network_forward(**item) for item in inputs]
             proposals = [instance.proposal(control, update, history, measure and not cute_energy,
-                                           compute_gradient=not args.triton_physics)
+                                           compute_gradient=not args.triton_physics, contact_scale=scale)
                          for instance, control, (update, history) in zip(selected, controls, updates)]
             if args.triton_physics:
                 results, _ = zip(*proposals)
                 proposed_positions = [result.positions for result in results]
                 energies = proposed_positions[0].new_zeros((len(results), 8)) if measure and cute_energy else None
                 gradients_at_proposal = batch_gradient(selected, proposed_positions, cute_contact=cute_contact,
-                                                      energies=energies)
+                                                      energies=energies, contact_scale=scale)
                 if energies is not None:
                     results = [replace(result, energy=energy)
                                for result, energy in zip(results, energies.sum(1).unbind())]
@@ -394,7 +416,21 @@ def train(args, topology_transform=None):
             if nonfinite:
                 raise RuntimeError(f"Nonfinite network gradients at step {step + 1}")
             replacements = []
+            if args.stretch_reset:
+                with torch.no_grad():
+                    finished = [j for j, inst in enumerate(selected)
+                                if valid[j] and inst.state.iteration + 1 == inst.solver.config.iterations
+                                and inst.state.frame + 1 < inst.horizon]
+                    if finished:
+                        failed = torch.stack([(selected[j].solver.model.edge_ratios(positions[j]) > 4.)
+                                              .float().mean() > .05 for j in finished]).tolist()
+                        for j, bad in zip(finished, failed):
+                            if bad:
+                                stretch_resets += 1
+                                replacements.append(indices[j])
             for slot, (i, (result, _), ok) in enumerate(zip(indices, proposals, valid)):
+                if i in replacements:
+                    continue
                 instance = pool[i]
                 state, solver = instance.state, instance.solver
                 if device_step is not None:
@@ -435,6 +471,7 @@ def train(args, topology_transform=None):
                 mean_energy = torch.stack(energies).mean().item()
                 elapsed = time.perf_counter() - started
                 line = json.dumps({"step": step + 1, "energy": mean_energy,
+                                   "contact_scale": scale, "stretch_resets": stretch_resets,
                                    "valid_instances": count, "lr": float(schedules[0].get_last_lr()[0]),
                                    "elapsed_seconds": elapsed, "steps_per_second": (step + 1 - start_step) / elapsed,
                                    **({"dt_min": min(i.solver.model.config.dt for i in selected),
@@ -451,7 +488,7 @@ def train(args, topology_transform=None):
                 monitor.log({f"train/{name}": value for name, value in json.loads(line).items()})
             if (step + 1) % args.save_every == 0 or step + 1 == run_steps:
                 temporary = args.output / "checkpoint.tmp"
-                torch.save({"step": step + 1, "network": network.state_dict(),
+                torch.save({"step": step + 1, "recipe": recipe, "network": network.state_dict(),
                             "config": asdict(config), "dt_sampling": dt_sampling,
                             **({"dt_rng_state": dt_rng.getstate()} if dt_sampling is not None else {}),
                             "optimizers": [opt.state_dict() for opt in optimizers],
@@ -472,7 +509,7 @@ def train(args, topology_transform=None):
                                 dt=1 / hz if hz is not None else None,
                                 validation_horizon=round(VALIDATION_SECONDS * hz) if hz is not None else None,
                             ),
-                            track_stretch=hz is not None,
+                            track_stretch=True,
                         )
                         prefix = f"{hz}hz/" if hz is not None else ""
                         results.update({prefix + name: value for name, value in values.items()})
@@ -493,6 +530,11 @@ def main():
     parser.add_argument("--stop-after", type=int, help="Stop early without shortening the LR schedule")
     parser.add_argument("--pool-size", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--limit-memory", action="store_true", help="Cap CUDA allocator at 16 GiB")
+    parser.add_argument("--head-norm", action="store_true")
+    parser.add_argument("--official-optim", action="store_true")
+    parser.add_argument("--contact-ramp", action="store_true")
+    parser.add_argument("--stretch-reset", action="store_true")
     parser.add_argument("--production", action="store_true", help="Use the optimized training preset")
     parser.add_argument("--device-step", action=argparse.BooleanOptionalAction,
                         help="Compute proposal decisions and frame integration on CUDA")
@@ -539,6 +581,8 @@ def main():
         args.resident_motion = args.precompute_skinning = args.cute_contact = args.tf32 = True
         if args.bvh_leaf_size is None:
             args.bvh_leaf_size = 4
+    if any((args.head_norm, args.contact_ramp, args.stretch_reset)) and not args.production:
+        parser.error("Cubic training ablations require --production")
     if args.cute_block_size is None:
         args.cute_block_size = 64 if args.production else 128
     if args.bvh_width is None:
