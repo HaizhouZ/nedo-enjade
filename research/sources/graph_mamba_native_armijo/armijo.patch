@@ -1,0 +1,100 @@
+--- ../graph_mamba_operator_norm/enjade_runtime/src/enjade/solver/soft_linesearch.py	2026-12-07 08:18:21.879098107 -0500
++++ enjade_runtime/src/enjade/solver/soft_linesearch.py	2026-12-14 11:30:54.478211362 -0500
+@@ -13,7 +13,7 @@
+ from enjade.common.fields import Field
+ from enjade.common.math import dot, sym_index
+ from enjade.common.views import local_arrays, view
+-from enjade.contact.response import plane_width, plane_predictor, mesh_soft_contact_width, projected_force, project_recovered_force
++from enjade.contact.response import plane_mu, fb_inverse, plane_width, plane_predictor, mesh_soft_contact_width, projected_force, project_recovered_force
+ from enjade.contact.geometry import transform_point
+ from enjade.model.affine import joint_work_correction, orthogonality_correction
+ 
+@@ -160,7 +160,7 @@
+ 
+ 
+ @cute.jit
+-def endpoint_work(c, alpha):
++def endpoint_work(c, alpha, inv_scale):
+     """Contact work correction divided by the positive step length."""
+     slope = c[6] - 0.5 * alpha * c[7]
+     if c[10] > 0:
+@@ -171,7 +171,7 @@
+             normal[k], history[k] = c[11+k], c[14+k]
+             slip[k] = c[17+k] + alpha * c[20+k]
+         projected_force(normal, slip, history, c[0] - alpha*c[1], c[5], force,
+-                        c[9], c[10], compliance, None, c[2])
++                        c[9], c[10], compliance, None, c[2], None, inv_scale)
+         frozen = max(dot(normal, history), 0.0) if c[9] < 0 else cutlass.Float32(-1.0)
+         normal_load = project_recovered_force(normal, c[5], force, frozen)
+         value = cutlass.Float32(0)
+@@ -185,11 +185,11 @@
+ 
+ 
+ @cute.jit
+-def add_contact_work(payload, values):
++def add_contact_work(payload, values, inv_scale):
+     # One thread owns the row. Keep the stencil and force history local.
+     for choice in cutlass.range_constexpr(9):
+         alpha = cutlass.Float32(1.0 / (1 << choice))
+-        values[choice] += values.element_type(endpoint_work(payload, alpha))
++        values[choice] += values.element_type(endpoint_work(payload, alpha, inv_scale))
+ 
+ 
+ @cute.jit
+@@ -422,11 +422,11 @@
+                         slip,
+                         state,
+                         depth,
+-                        (Table)[p, 8],
++                        plane_mu(arg_integration_integers, 0, v, (Table)[p, 8]),
+                         initial,
+                         cutlass.Int32(arg_integration_integers[0, Field.contact_normal_form]),
+                         area*cutlass.Float32(arg_plane_compliance[p, v, 0]),
+-                        st, hessian, plane_width(arg_integration_integers, 0, v), plane_predictor(arg_plane_state, p, v, 0),
++                        st, hessian, plane_width(arg_integration_integers, 0, v), plane_predictor(arg_plane_state, p, v, 0), fb_inverse(arg_integration_integers, 0),
+                     )
+                     for k in cutlass.range_constexpr(3):
+                         initial[k] -= normal[k] * ((Table)[p, 9] * slipn if fn > 0 and slipn < 0 else cutlass.Float32(0))
+@@ -449,7 +449,7 @@
+                         prior,
+                         normal,
+                         state,
+-                        (Table)[p, 8],
++                        plane_mu(arg_integration_integers, 0, v, (Table)[p, 8]),
+                         (Table)[p, 9],
+                         ((Table)[p, 3] + arg_integration_scalars[0, cutlass.Int32(arg_integration_integers[0, Field.collision_thickness]) + v]),
+                         initial,
+@@ -461,11 +461,16 @@
+                         st,
+                     )
+                     payload[2] = plane_width(arg_integration_integers, 0, v)
++                    # NeDO assembles only the bulk tangent and excludes plane forces.
++                    if cutlass.const_expr(not mixed and not integral):
++                        values[9] -= dtype(payload[6])
++                        payload[6] = cutlass.Float32(0.0)
++                        payload[7] = cutlass.Float32(0.0)
+             if cutlass.const_expr(integral):
+                 score_chunk(arg_quadrature, payload, needed, parameters, count, accumulator)
+             else:
+                 if needed:
+-                    add_contact_work(payload, values)
++                    add_contact_work(payload, values, fb_inverse(arg_integration_integers, 0))
+         else:
+             # Spread short contact lists over more blocks. Grow the tile in
+             # groups of 16 so dense lists amortize coefficient preparation.
+@@ -556,11 +561,14 @@
+                         st,
+                     )
+                     payload[2] = mesh_soft_contact_width(arg_integration_integers, 0, ids, weights)
++                    # NeDO assembles only the bulk tangent and excludes plane forces.
++                    if cutlass.const_expr(not mixed and not integral):
++                        payload[7] = cutlass.Float32(0.0)
+                 if cutlass.const_expr(integral):
+                     score_chunk(arg_quadrature, payload, needed, parameters, count, accumulator)
+                 else:
+                     if needed:
+-                        add_contact_work(payload, values)
++                        add_contact_work(payload, values, fb_inverse(arg_integration_integers, 0))
+     if cutlass.const_expr(integral):
+         if block < vector_blocks:
+             shared = SmemAllocator().allocate_tensor(dtype, cute.make_ordered_layout((10, 4), order=(1, 0)))

@@ -1,0 +1,15 @@
+# Frozen primal Schur training
+
+Run `bash start.sh` to train or resume from the local train500/checkpoint.pt and then validate. The GPU supervisor yields to other compute clients. The old full-merit checkpoint remains in ../merit_unit/train500. A new experiment starts at step zero using the seed and model from the official train.yaml. A restart recovers optimizer and RNG state with a cold episode pool.
+
+Each correction uses the free-coordinate system assembled by enjade at the current trial. The graph writes zero displacement on prescribed vertices and evaluates H d before changing the trial, contact history or assembly. The scalar per example is Q = 0.5 dᵀ H d − bᵀd. Its displacement gradient is H d − b. A sample's full parameter gradient is normalized once, then averaged across eligible samples. No PCG solve, direct-solve labels, dual VJP or DAT acceptance factor enter the gradient. Native FB recovery and hybrid DAT remain active during advancement.
+
+The logged loss is the mean Q of valid examples at the reporting step. Zero is the no-update reference. Negative values indicate local predicted improvement. Raw loss magnitude is not comparable across changing scenes. The quadratic descent fraction uses the same reporting step. The native trial force RMS median, P90 and descent fraction aggregate the logging interval. Run `python status.py` for recent progress.
+
+The final evaluation compares the two 500k checkpoints on the same rotating sphere frame and 27 held-out frames for up to 200 corrections. The inference code computes the native trial RHS without assembly. Validation uses the original scale head, no line search and no reference PCG updates. A shorter curve records a failed correction. The summary reports paired results and counts.
+
+Use `source env.sh` and then `"$py" check_q.py` from this directory to check the analytic gradient and matrix action on archived sphere systems. The bench directory holds an isolated 1,200-step smoke run and is never resumed by start.sh.
+
+At step 23,914 the run checkpointed and changed to the local operator. The default SCHUR_LOCAL=1 evaluates the same frozen quadratic with native element factors, plane terms and contact stencils. The two symmetric blocks of each off-diagonal material pair contribute through atomic additions. Floating-point sums can differ in order. SCHUR_LOCAL=0 selects the original global BSR path. A restart builds a fresh pool and preserves network, optimizer, learning-rate position and sampler RNG state. The saved protocol_bsr.json covers the first segment. Elapsed seconds reset on resume.
+
+For an idle GPU, run bash run test_local.py human_layered human_vto moving_support_2_layers to compare local products and native RHS against assembled systems. For separate cold-start speed tests use SCHUR_LOCAL=0 bash run speed_local.py NEW_OUTPUT 300 human_layered and repeat with SCHUR_LOCAL=1 in another output directory. The speed test fixes one scene family only. The main training job retains all scene families.

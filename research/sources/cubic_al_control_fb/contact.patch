@@ -1,0 +1,102 @@
+--- a/src/enjade/contact/response.py
++++ b/src/enjade/contact/response.py
+@@ -286,14 +286,44 @@
+ 
+ 
+ @cute.jit
++def embedded_tangent(normal, slip, mu, load, tf, h=None):
++    # Negative of official friction_work's slip gradient with frozen normal load.
++    # epsilon is 0.01 m/s times the (constant) 1/300 s training timestep.
++    t = cute.make_rmem_tensor((3,), cutlass.Float32)
++    ns = dot(normal, slip)
++    for k in cutlass.range_constexpr(3):
++        t[k] = slip[k] - ns * normal[k]
++    r = cute.math.sqrt(dot(t, t))
++    eps = cutlass.Float32(0.01 / 300.0)
++    R = mu * max(load, 0.0)
++    z = min(r / eps, 1.0)
++    kt = R * (2.0 - z) / max(r, eps)
++    kr = 2.0 * R * (1.0 - z) / eps
++    err = dot(t, normal)
++    for k in cutlass.range_constexpr(3):
++        tf[k] = -kt * (t[k] - err * normal[k])
++        if cutlass.const_expr(h is not None):
++            for j in cutlass.range_constexpr(3):
++                eye = cutlass.Float32(1.0 if k == j else 0.0)
++                h[k,j] = kt * (eye - normal[k]*normal[j]) + (kr - kt) * t[k] * t[j] / max(r*r, 1.e-30)
++
++
++@cute.jit
++def embedded_writeback(normal, slip, mu, load, force):
++    ft = cute.make_rmem_tensor((3,), cutlass.Float32)
++    embedded_tangent(normal, slip, mu, load, ft)
++    for k in cutlass.range_constexpr(3):
++        force[k] = load * normal[k] + ft[k]
++
++
++@cute.jit
+ def projected_force(normal, slip, multiplier, depth, friction, force,
+                     form, compliance, tangent_compliance, curvature=None, soft_width=0.0, predictor=None, inv_scale=0.01):
+     incoming = max(dot(multiplier, normal), 0.0)
+     fn, normal_stiffness = normal_response(depth, incoming, compliance, abs(form), soft_width, inv_scale)
+     h = cute.make_rmem_tensor(cute.make_layout((3,3)), cutlass.Float32)
+     tf = cute.make_rmem_tensor(cute.make_layout((3,)), cutlass.Float32)
+-    radial_tangent_response(normal, slip, multiplier, tangent_compliance, friction, tf, h,
+-                            incoming if form < 0 else fn, abs(form) == 2, predictor, inv_scale)
++    embedded_tangent(normal, slip, friction, fn, tf, h)
+     for k in cutlass.range_constexpr(3):
+         force[k] = normal[k]*fn+tf[k]
+         if cutlass.const_expr(curvature is not None):
+--- a/src/enjade/contact/recovery.py
++++ b/src/enjade/contact/recovery.py
+@@ -9,7 +9,7 @@
+ from enjade.contact.views import contact_layout
+ from enjade.common.math import dot, sym_index
+ from enjade.common.views import local_arrays
+-from enjade.contact.response import fb_inverse, plane_mu, plane_width, plane_predictor, plane_boundary, affine_point_jacobian, projected_force, project_recovered_force
++from enjade.contact.response import embedded_writeback, fb_inverse, plane_mu, plane_width, plane_predictor, plane_boundary, affine_point_jacobian, projected_force, project_recovered_force
+ from enjade.contact.geometry import mesh_witness, plane_witness
+ 
+ CONFIGS = ((0, False), (6, False), (6, True), (12, False), (12, True))
+@@ -50,9 +50,10 @@
+     for row in cutlass.range(block * 128 + cute.arch.thread_idx()[0], count, cute.arch.grid_dim()[0] * 128):
+         slot = cutlass.Int32(history_rows[w, row])
+         if slot >= 0:
+-            delta, force, normal, point, material, step = local_arrays(6)
++            delta, force, normal, point, material, step, witness, slip = local_arrays(8)
+             for k in cutlass.range_constexpr(3):
+                 delta[k] = 0.0
++                witness[k] = 0.0
+                 normal[k] = history_state[w, slot, 4 + k]
+             for corner in cutlass.range_constexpr(4):
+                 v = (cutlass.Float32(inputs[w, slot, corner])).bitcast(cutlass.Int32)
+@@ -62,6 +63,7 @@
+                     _point_step(w, v, point, material, dofs, step, integers, soft, displacement, body_mode, body_trial, body_basis)
+                     weight = inputs[w, slot, 4 + corner]
+                     delta.store(delta.load() + step.load() * weight)
++                    witness.store(witness.load() + point.load() * weight)
+             for k in cutlass.range_constexpr(3):
+                 force[k] = inputs[w, slot, 8 + k]
+                 for j in cutlass.range_constexpr(3):
+@@ -81,7 +83,10 @@
+                 frozen = max(load, 0.0) * history_state[w, slot, 7]
+                 if integers[w, Field.contact_area_enabled] != 0:
+                     frozen *= area_weight[w, slot]
+-            project_recovered_force(normal, history_data[w, 12, slot], force, frozen)
++            witness.store(witness.load() + delta.load())
++            for k in cutlass.range_constexpr(3):
++                slip[k] = witness[k] - history_data[w, k, slot]
++            embedded_writeback(normal, slip, history_data[w, 12, slot], max(dot(normal, force), 0.0), force)
+             for k in cutlass.range_constexpr(3):
+                 value = force[k]
+                 if integers[w, Field.contact_area_enabled] != 0:
+@@ -133,7 +138,8 @@
+                         plane_state[p, v, 8+k, w] = force[k]
+                     plane_state[p, v, 11, w] = cutlass.Float32(v < soft)
+                 frozen = max(dot(normal, lam), 0.0) if integers[w, Field.freeze_friction_recovery] != 0 else cutlass.Float32(-1.0)
+-                project_recovered_force(normal, mu, force, frozen)
++                slip.store(slip.load() + step.load())
++                embedded_writeback(normal, slip, mu, max(dot(normal, force), 0.0), force)
+                 for k in cutlass.range_constexpr(3):
+                     plane_recovered[p, v, k, w] = force[k]
+ 

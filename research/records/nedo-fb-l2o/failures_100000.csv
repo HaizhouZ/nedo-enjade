@@ -1,0 +1,62 @@
+test,model,source,outer
+rotation,static,605,10
+rotation,static,615,9
+rotation,static,625,12
+rotation,static,635,11
+rotation,static,645,10
+rotation,static,655,12
+rotation,static,665,9
+rotation,static,675,10
+rotation,static,685,8
+rotation,static,705,7
+rotation,static,715,6
+rotation,static,735,10
+rotation,static,755,9
+rotation,static,765,8
+rotation,static,775,5
+rotation,static,785,6
+rotation,static,795,6
+rotation,static,805,4
+rotation,static,815,7
+rotation,static,825,7
+rotation,static,835,9
+rotation,static,845,8
+rotation,static,855,7
+rotation,static,865,11
+rotation,static,885,9
+rotation,static,965,13
+rotation,static,975,11
+rotation,static,1005,12
+rotation,static,1015,6
+rotation,static,1025,9
+rotation,static,1045,8
+rotation,static,1055,6
+rotation,static,1065,7
+rotation,static,1075,5
+rotation,static,1085,7
+rotation,static,1095,5
+rotation,static,1105,5
+rotation,static,1115,4
+rotation,static,1135,9
+rotation,static,1145,12
+rotation,static,1155,7
+rotation,static,1165,6
+rotation,static,1175,13
+rotation,static,1185,6
+rotation,static,1195,8
+rotation,single,765,13
+rotation,single,805,14
+rotation,single,1055,13
+rotation,single,1085,11
+rotation,single,1095,11
+rotation,single,1105,15
+rotation,single,1115,9
+rotation,single,1185,13
+validation,static,"(317, 'human_vto')",34
+validation,static,"(317, 'moving_support_4_layers')",10
+validation,static,"(7421, 'human_vto')",1
+validation,static,"(7421, 'moving_support_2_layers')",4
+validation,single,"(317, 'moving_support_4_layers')",44
+validation,single,"(7421, 'human_vto')",1
+validation,observed,"(7421, 'human_vto')",1
+validation,repeat,"(7421, 'human_vto')",1

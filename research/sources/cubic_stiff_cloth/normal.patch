@@ -1,0 +1,37 @@
+--- a/src/enjade/contact/response.py
++++ b/src/enjade/contact/response.py
+@@ -262,26 +262,18 @@
+ 
+ @cute.jit
+ def normal_response(depth, old, compliance, form, soft_width, inv_scale=0.01):
++    # Cubic potential a*max(depth,0)^3/3. Use the native proximal
++    # compliance rho, with old the incoming compressive multiplier.
++    # sqrt(fn/a) + rho*(fn-old) = depth on the loaded branch.
+     normal_force = cutlass.Float32(0.0)
+     normal_stiffness = cutlass.Float32(0.0)
+     if compliance > 0:
+-        row = cute.make_rmem_tensor(cute.make_layout((6,)), cutlass.Float32)
+         rho = cutlass.Float32(inv_scale) * compliance
+-        shift = min(soft_width, rho * old)
+-        normal_complementarity(-depth + shift, old, compliance, form == 2, row, inv_scale)
+-        normal_force, normal_stiffness = row[0], row[1]
+-        if soft_width > 0.0:
+-            limit = soft_width / rho
+-            residual, a, d = row[2], row[3], row[5]
+-            remaining = residual - d * (limit - old) - a * (soft_width - shift)
+-            denominator = d
+-            if remaining < 0.0:
+-                denominator += a * rho
+-                residual += a * (shift - rho * old)
+-            else:
+-                residual -= a * (soft_width - shift)
+-            normal_force = old + residual / denominator
+-            normal_stiffness = a / denominator
++        u = max(depth + rho * old, cutlass.Float32(0.0))
++        a = cutlass.Float32(9318470.0)
++        y = 2.0 * u / (1.0 + cute.math.sqrt(1.0 + 4.0 * rho * a * u))
++        normal_force = a * y * y
++        normal_stiffness = 2.0 * a * y / (1.0 + 2.0 * rho * a * y)
+     return normal_force, normal_stiffness
+ 
+ 

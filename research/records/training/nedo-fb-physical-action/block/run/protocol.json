@@ -1,0 +1,40 @@
+{
+  "version": "nedo-fb-physical-action-v1",
+  "objective": "frozen-schur-increment+post-trial-soc-fb+alpha-error-squared",
+  "penalty": 0.001,
+  "probe": "block",
+  "features": "z,z_prev,actual_update,preconditioned_residual,preconditioned_history_action",
+  "heads": "physical-reference+linear-residual+unbounded-smcg",
+  "backward": "per-sample-l2-per-head",
+  "optimizer": "torch-muon-adamw",
+  "width": 96,
+  "depth": 1,
+  "seed": 317,
+  "hz": 300,
+  "batch_size": 8,
+  "steps": 500000,
+  "lr_start": 0.0001,
+  "lr_end": 1e-07,
+  "weight_decay": 1e-06,
+  "iteration_budgets": [
+    10,
+    20,
+    30
+  ],
+  "horizons": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "horizon_unlock_steps": 5000,
+  "horizon_max_active": 6,
+  "eval_iterations": 15,
+  "save_every": 10000,
+  "validate_every": 50000,
+  "log_every": 100
+}

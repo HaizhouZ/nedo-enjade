@@ -1,0 +1,198 @@
+# NeDO-FB linear v1
+
+All runs start from scratch. Data seed 317, 15 iterations per trial, no line search.
+
+
+## Progress
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| Updates | 500000 | 500000 | 500000 |
+
+## Matched training window through update 500000
+
+Merit and force are sampled from the final batch at each logging interval. Maxima cover logged batches only.
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| Logged merit median | 1.219 | 0.859 | 2.247 |
+| Max logged merit | 2.22e+18 | 2.26e+18 | 1.85e+18 |
+| SOC at max merit (J) | 2.22e+18 | 1.16e+17 | 1.85e+18 |
+| Peak update | 127500 | 117000 | 213500 |
+| Peak scene | moving_support_2_layers | obstacle | human_single |
+| Gradient norm at peak | 5.5e+05 | 6.54e+05 | 6.55e+04 |
+
+## Trial force RMS at update 500000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.048836 | 0.069461 | 0.064398 |
+| layered · frame 8 | 0.0061789 | 495.94 | 0.047737 |
+| layered3 · frame 30 | 0.0098325 | 0.027353 | 0.075394 |
+| layered4 · frame 12 | 0.0040924 | 0.11507 | 2170.5 |
+| moving_obstacle · frame 12 | 0.017294 | 3.1779 | 0.17976 |
+| moving_support_2_layers · frame 195 | 0.044899 | 0.97524 | 39.207 |
+| moving_support_3_layers · frame 93 | 0.012537 | 0.013023 | 32.454 |
+| moving_support_4_layers · frame 369 | Failed | Failed | Failed |
+| obstacle · frame 3 | 31949 | 17906 | 0.43161 |
+
+## Trial force RMS at update 450000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 42.856 | 0.041982 | 0.021016 |
+| layered · frame 8 | 0.1493 | 0.77605 | 0.11448 |
+| layered3 · frame 30 | 0.007275 | 0.026893 | 83067 |
+| layered4 · frame 12 | 0.14978 | 350.93 | 1.4734 |
+| moving_obstacle · frame 12 | 0.019556 | 2.6488 | 0.12674 |
+| moving_support_2_layers · frame 195 | 0.12837 | Failed | 2.2212 |
+| moving_support_3_layers · frame 93 | 0.010657 | 0.01864 | 0.029007 |
+| moving_support_4_layers · frame 369 | 9.3686 | 9.3534 | 5.8106 |
+| obstacle · frame 3 | Failed | 13.25 | 0.84174 |
+
+## Trial force RMS at update 400000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.099063 | 0.025339 | 0.039014 |
+| layered · frame 8 | 0.01474 | 0.21597 | 0.09149 |
+| layered3 · frame 30 | 11.53 | 0.044516 | 0.42497 |
+| layered4 · frame 12 | 118 | 4.0899 | 0.071671 |
+| moving_obstacle · frame 12 | 0.026955 | 0.9577 | 0.057548 |
+| moving_support_2_layers · frame 195 | 0.040488 | 0.13646 | 0.79841 |
+| moving_support_3_layers · frame 93 | 3.829 | 0.034943 | 0.03282 |
+| moving_support_4_layers · frame 369 | Failed | Failed | Failed |
+| obstacle · frame 3 | 2793 | 28.728 | 91773 |
+
+## Trial force RMS at update 350000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 3.8163 | 0.022779 | 0.39219 |
+| layered · frame 8 | 0.0064306 | 0.22811 | 0.17796 |
+| layered3 · frame 30 | Failed | 0.22035 | 2372 |
+| layered4 · frame 12 | Failed | 0.028701 | 3.8458 |
+| moving_obstacle · frame 12 | 0.0041745 | 0.14033 | 1.1168 |
+| moving_support_2_layers · frame 195 | Failed | 0.66411 | 859.56 |
+| moving_support_3_layers · frame 93 | 3.4155e+06 | 0.020017 | 29.752 |
+| moving_support_4_layers · frame 369 | Failed | 111.1 | Failed |
+| obstacle · frame 3 | Failed | 0.15628 | 3.9173 |
+
+## Trial force RMS at update 300000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.72942 | Failed | 0.35758 |
+| layered · frame 8 | 0.20201 | Failed | Failed |
+| layered3 · frame 30 | 0.015042 | Failed | Failed |
+| layered4 · frame 12 | 58.081 | 65.843 | Failed |
+| moving_obstacle · frame 12 | 9.6258 | Failed | Failed |
+| moving_support_2_layers · frame 195 | 2.0941 | 3.7447 | Failed |
+| moving_support_3_layers · frame 93 | 0.4502 | 0.15389 | 17.655 |
+| moving_support_4_layers · frame 369 | Failed | 2.7319 | Failed |
+| obstacle · frame 3 | 2552.3 | 1.0002 | 0.95519 |
+
+## Trial force RMS at update 250000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 90.758 | 2.2424 | Failed |
+| layered · frame 8 | 4938.6 | 6.7895 | Failed |
+| layered3 · frame 30 | 1908.1 | 4.0838 | 6.7803e+10 |
+| layered4 · frame 12 | Failed | 2.7 | Failed |
+| moving_obstacle · frame 12 | 10167 | 47.078 | 5.4762e+10 |
+| moving_support_2_layers · frame 195 | 96.295 | 22.076 | Failed |
+| moving_support_3_layers · frame 93 | 16.073 | 0.44943 | 5.4417e+05 |
+| moving_support_4_layers · frame 369 | 140.37 | 190.54 | Failed |
+| obstacle · frame 3 | 170.55 | 1.9195 | 6.614e+10 |
+
+## Trial force RMS at update 200000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.10689 | 0.37393 | 0.012192 |
+| layered · frame 8 | 197.79 | 1.7013 | 4.3652 |
+| layered3 · frame 30 | 750.99 | 0.34569 | 3.34 |
+| layered4 · frame 12 | 1.2385 | 0.2225 | 0.29381 |
+| moving_obstacle · frame 12 | 0.17161 | 0.70363 | 16.857 |
+| moving_support_2_layers · frame 195 | 175.23 | 0.14988 | 0.27547 |
+| moving_support_3_layers · frame 93 | 10.688 | 5.8523 | 0.040881 |
+| moving_support_4_layers · frame 369 | 30.866 | Failed | 2.4642 |
+| obstacle · frame 3 | 426.22 | 762.7 | 1.8075 |
+
+## Trial force RMS at update 150000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.3905 | 0.05196 | 1256.3 |
+| layered · frame 8 | 0.0025662 | 0.002202 | 32.064 |
+| layered3 · frame 30 | 0.0012015 | 0.0011399 | 1.2211 |
+| layered4 · frame 12 | 0.018026 | 0.0011423 | 6.9497 |
+| moving_obstacle · frame 12 | 0.071419 | 0.054444 | 2.7854 |
+| moving_support_2_layers · frame 195 | 0.23017 | 0.012457 | 1.5584 |
+| moving_support_3_layers · frame 93 | 0.37478 | 0.017071 | 0.43479 |
+| moving_support_4_layers · frame 369 | 7.5616 | 46.616 | Failed |
+| obstacle · frame 3 | 291.36 | 78.65 | Failed |
+
+## Trial force RMS at update 100000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.045639 | 5.3613 | Failed |
+| layered · frame 8 | 0.016467 | 0.025236 | Failed |
+| layered3 · frame 30 | 0.0046524 | 0.0041653 | Failed |
+| layered4 · frame 12 | 0.020961 | 0.029599 | Failed |
+| moving_obstacle · frame 12 | 0.80748 | 0.064869 | Failed |
+| moving_support_2_layers · frame 195 | 0.010747 | 0.0055848 | Failed |
+| moving_support_3_layers · frame 93 | 0.015997 | 0.046428 | Failed |
+| moving_support_4_layers · frame 369 | 9.9079 | 27.783 | Failed |
+| obstacle · frame 3 | 144.75 | Failed | Failed |
+
+## Trial force RMS at update 50000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.058615 | Failed | 0.096676 |
+| layered · frame 8 | 0.001529 | 13.6 | 0.00085676 |
+| layered3 · frame 30 | 0.72181 | Failed | 0.0027568 |
+| layered4 · frame 12 | 185.75 | 3.4737 | 0.021524 |
+| moving_obstacle · frame 12 | 27.74 | 0.014805 | 0.16628 |
+| moving_support_2_layers · frame 195 | 0.025881 | 1.6071 | 0.009149 |
+| moving_support_3_layers · frame 93 | 0.32856 | 2.5048 | 0.088528 |
+| moving_support_4_layers · frame 369 | Failed | Failed | 36.647 |
+| obstacle · frame 3 | 2.5195 | Failed | 4.2286 |
+
+## Trial force RMS at update 10000 (N)
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| human_vto · frame 257 | 0.015026 | 0.027781 | 0.054622 |
+| layered · frame 8 | 0.0010815 | 0.0012402 | 0.005497 |
+| layered3 · frame 30 | 0.00088081 | 0.00091395 | 0.50981 |
+| layered4 · frame 12 | 0.00151 | 0.0017487 | 1.8927 |
+| moving_obstacle · frame 12 | 0.0013748 | 0.0097377 | 0.1925 |
+| moving_support_2_layers · frame 195 | 0.0099521 | 0.0040724 | 0.15273 |
+| moving_support_3_layers · frame 93 | 0.025051 | 0.046331 | 0.22736 |
+| moving_support_4_layers · frame 369 | 3.1427 | 0.81437 | 10.651 |
+| obstacle · frame 3 | 0.17661 | 0.86132 | 0.46792 |
+
+## Rotation at update 400000
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| Valid frames | 0 | 59 | 0 |
+| Angle (degrees) | Incomplete | Incomplete | Incomplete |
+
+## Rotation at update 450000
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| Valid frames | 1 | 5 | 600 |
+| Angle (degrees) | Incomplete | Incomplete | 255.62 |
+
+## Rotation at update 500000
+
+| Metric | 317 | 731 | 1217 |
+|---|---:|---:|---:|
+| Valid frames | 4 | 3 | 14 |
+| Angle (degrees) | Incomplete | Incomplete | Incomplete |

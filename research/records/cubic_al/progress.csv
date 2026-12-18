@@ -1,0 +1,6 @@
+arm,step,steps_per_s,accepted_last_1k,remaining_min
+cubic_al,500000,235.6,0.9991,0.0
+cubic_al_embedded,500000,191.0,0.9999,0.0
+cubic_al_control_fb,500000,191.5,1.0,0.0
+cubic_al_high,500000,188.8,1.0,0.0
+cubic_al_embedded_high,500000,185.9,0.9999,0.0

@@ -1,0 +1,11 @@
+--- a/src/enjade/contact/response.py
++++ b/src/enjade/contact/response.py
+@@ -268,7 +268,7 @@
+         row = cute.make_rmem_tensor(cute.make_layout((6,)), cutlass.Float32)
+         rho = cutlass.Float32(inv_scale) * compliance
+         shift = min(soft_width, rho * old)
+-        normal_complementarity(-depth + shift, old, compliance, form == 2, row, inv_scale)
++        normal_complementarity(-depth + shift, old, compliance, form == 1, row, inv_scale)
+         normal_force, normal_stiffness = row[0], row[1]
+         if soft_width > 0.0:
+             limit = soft_width / rho

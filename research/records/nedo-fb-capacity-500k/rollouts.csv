@@ -1,0 +1,11 @@
+arm,step,success,end_frame
+w64d1,450000,False,757
+w64d1,500000,False,1345
+w96d1,450000,False,747
+w96d1,500000,False,1105
+w128d1,450000,False,718
+w128d1,500000,False,765
+w96d2,450000,False,737
+w96d2,500000,False,772
+w128d2,450000,False,705
+w128d2,500000,False,709

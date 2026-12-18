@@ -1,0 +1,60 @@
+test,model,source,outer
+rotation,disable_at_eval,605,13
+rotation,disable_at_eval,615,11
+rotation,disable_at_eval,625,9
+rotation,disable_at_eval,635,12
+rotation,disable_at_eval,645,9
+rotation,disable_at_eval,655,12
+rotation,disable_at_eval,665,12
+rotation,disable_at_eval,675,13
+rotation,disable_at_eval,685,10
+rotation,disable_at_eval,695,12
+rotation,disable_at_eval,705,9
+rotation,disable_at_eval,715,12
+rotation,disable_at_eval,725,11
+rotation,disable_at_eval,735,10
+rotation,disable_at_eval,745,9
+rotation,disable_at_eval,755,11
+rotation,disable_at_eval,765,7
+rotation,disable_at_eval,775,9
+rotation,disable_at_eval,785,9
+rotation,disable_at_eval,795,7
+rotation,disable_at_eval,805,7
+rotation,disable_at_eval,815,9
+rotation,disable_at_eval,825,8
+rotation,disable_at_eval,835,10
+rotation,disable_at_eval,845,10
+rotation,disable_at_eval,855,11
+rotation,disable_at_eval,865,12
+rotation,disable_at_eval,875,11
+rotation,disable_at_eval,885,11
+rotation,disable_at_eval,895,14
+rotation,disable_at_eval,905,9
+rotation,disable_at_eval,915,13
+rotation,disable_at_eval,935,14
+rotation,disable_at_eval,945,12
+rotation,disable_at_eval,955,13
+rotation,disable_at_eval,965,10
+rotation,disable_at_eval,975,11
+rotation,disable_at_eval,995,12
+rotation,disable_at_eval,1005,9
+rotation,disable_at_eval,1015,12
+rotation,disable_at_eval,1045,15
+rotation,disable_at_eval,1055,10
+rotation,disable_at_eval,1075,8
+rotation,disable_at_eval,1095,14
+rotation,disable_at_eval,1105,8
+rotation,disable_at_eval,1115,7
+rotation,disable_at_eval,1135,11
+rotation,disable_at_eval,1145,11
+rotation,disable_at_eval,1155,10
+rotation,disable_at_eval,1165,9
+rotation,disable_at_eval,1175,11
+rotation,disable_at_eval,1185,7
+rotation,disable_at_eval,1195,8
+validation,static,"(317, 'human_vto')",11
+validation,static,"(7421, 'human_vto')",2
+validation,single,"(317, 'human_vto')",36
+validation,single,"(7421, 'human_vto')",2
+validation,observed,"(7421, 'human_vto')",2
+validation,repeat,"(7421, 'human_vto')",2

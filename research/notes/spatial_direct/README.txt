@@ -1,0 +1,7 @@
+# Spatial response relative to a direct solve
+
+From ../fb_tail run bash run direct_run.py fb 15 8 1200 on an idle GPU. Run bash process.sh, python report.py, python plot.py in this folder. The CPU work uses four processes with two MKL threads each. This independent replay uses 360 states from one FB500 rollout at 300 Hz. Both networks see FB500 inputs and histories. PCG starts from zero with the same native matrix, RHS and contact state. PCG8 and PCG8+LS refer to geometric displacements before and after native line search.
+
+Solve the free primal linearization using double precision sparse Cholesky on the symmetrized matrix. Refine against the original operator where needed. Check the original residual and sparse matrix product against native application. This reference is a single frozen Newton correction. It is not a nonlinear solution or an accepted timestep.
+
+The graph basis and bands match ../spatial_modes. The signed projection is the dot product between a predicted band and the direct-solve band divided by the squared norm of the direct-solve band. It is not a fraction of energy or force residual removed. Axial rotation uses a signed mass-weighted angular displacement ratio. Summary rows give medians over individual states. Intervals in the figure resample contiguous 10-frame blocks of sampled frames with all three rounds included. Low minus high compares modes 1–8 to 513 and above.

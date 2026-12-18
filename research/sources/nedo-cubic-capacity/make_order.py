@@ -1,0 +1,16 @@
+from pathlib import Path
+import shutil
+from_pos=Path('hard_src/nedo')
+root=Path('order_src/nedo')
+shutil.copytree(from_pos,root,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+p=root/'solver/graph.py';s=p.read_text()
+s=s.replace('self.snapshot, target, state.positions, pair_counts=self.pair_counts,','self.snapshot, bound(state.positions,target,self.body), state.positions, pair_counts=self.pair_counts,')
+s=s.replace('self.snapshot, self.pred_target, self.state.candidate, pair_counts=self.pair_counts,','self.snapshot, bound(self.state.candidate,self.pred_target,self.body), self.state.candidate, pair_counts=self.pair_counts,')
+s=s.replace('        from ..hard_ops import separate\n        state.candidate.copy_(separate(state.candidate,self.body,0.25*solver.model.config.body_contact_radius))\n','')
+p.write_text('from ..hard_ops import bound\n'+s)
+p=root/'solver/solver.py';s=p.read_text()
+s=s.replace('        if self.dat is None:\n            if self.model.config.cloth_contact_stiffness', '        from ..hard_ops import bound\n        target=bound(state.positions,target,state.body_contact)\n        if self.dat is None:\n            if self.model.config.cloth_contact_stiffness')
+s=s.replace('        from ..hard_ops import separate\n        state.candidate = separate(state.candidate,state.body_contact,0.25*self.model.config.body_contact_radius)\n','')
+p.write_text(s)
+s=Path('rollout.py').read_text().replace("'hard_src' in nedo.__file__","'order_src' in nedo.__file__")
+Path('order_rollout.py').write_text(s)

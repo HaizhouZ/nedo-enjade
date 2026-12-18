@@ -1,0 +1,13 @@
+test,network,metric,worse,total,ratio_of_medians
+fixed_05,05,rms_N,43,60,2.6776891452562097
+fixed_05,05,net_N,53,60,70.08972195105319
+fixed_05,05,abs_torque_Nm,49,60,116.55409139806
+fixed_08,08,rms_N,35,60,1.7653969030372199
+fixed_08,08,net_N,46,60,48.10978587804235
+fixed_08,08,abs_torque_Nm,40,60,24.330921667760684
+fixed_shared,05,rms_N,4,60,0.04220893551857238
+fixed_shared,05,net_N,4,60,0.024992424108149988
+fixed_shared,05,abs_torque_Nm,8,60,0.02769973290653524
+fixed_shared,08,rms_N,4,60,0.04858937052662883
+fixed_shared,08,net_N,4,60,0.02187598376664871
+fixed_shared,08,abs_torque_Nm,9,60,0.027822132742379605

@@ -1,0 +1,2 @@
+step,seconds,learning_rate,accepted_fraction,descent_fraction,grad_norm,post_fb_rhs_rms_median
+460100,2.7499551710207015,1.6614756417090396e-06,1.0,0.6675,42.934791564941406,0.005987364798784256

@@ -1,0 +1,59 @@
+{
+  "version": "nedo-fb-neural-v1",
+  "objective": "direct-frozen-increment+post-trial-soc-fb",
+  "probe": "physics",
+  "heads": "single-vector-in-local-length-units",
+  "backward": "per-sample-full-parameter-unit-norm",
+  "optimizer": "torch-muon-adamw",
+  "width": 384,
+  "depth": 1,
+  "failure_edge_change": 4.0,
+  "seed": 317,
+  "hz": 300,
+  "batch_size": 8,
+  "steps": 500000,
+  "lr_start": 0.0001,
+  "lr_end": 1e-07,
+  "weight_decay": 1e-06,
+  "iteration_budgets": [
+    10,
+    20,
+    30
+  ],
+  "horizons": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "horizon_unlock_steps": 5000,
+  "horizon_max_active": 6,
+  "eval_iterations": 15,
+  "save_every": 10000,
+  "validate_every": 50000,
+  "log_every": 100,
+  "taps": 1,
+  "history": "last accepted trial delta and pre gradient in current timestep",
+  "node_fields": [
+    "mass/dt²",
+    "Eh",
+    "active contact proxy"
+  ],
+  "node_units_N_per_m": [
+    100.0,
+    1000.0,
+    1000000.0
+  ],
+  "force_unit_N": 0.1,
+  "length_unit_m": 0.0001,
+  "channels": 296,
+  "activation": "SiLU",
+  "aggregation": "one hop edge mean",
+  "initialization": "zero readout, zero extra columns",
+  "precision": "BF16 hidden, FP32 physical state and parameter gradients",
+  "coordinate_group": "O(3)"
+}

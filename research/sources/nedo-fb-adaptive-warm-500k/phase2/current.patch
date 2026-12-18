@@ -1,0 +1,127 @@
+--- a/code/fb.py
++++ b/code/fb.py
+@@ -4,6 +4,7 @@
+ from pathlib import Path
+ from enjade.common import runtime as gpu
+ from training.enjade_dual_training import NativeDualTraining
++from soc_backend import SOCBackend
+ from training.clothtransformer_online import SampleExhausted
+ from fixed_sampler import RecordedRolloutSampler
+ from arena import Area
+@@ -23,7 +24,8 @@
+     def __init__(self,samples,net,b):
+         self.samples=samples
+         self.owners=[s.owner for s in samples]
+-        self.backend=be=NativeDualTraining(self.owners,quadratic=False,energy_diagonal=False)
++        backend=SOCBackend if net.training and os.getenv("NEDO_SOC_SETUP","1")=="1" else NativeDualTraining
++        self.backend=be=backend(self.owners,quadratic=False,energy_diagonal=False)
+         if getattr(Operator,'requires_full_refresh',False):
+             evaluate_native=be.evaluate_native
+             def refresh_native(owner,*,first,refresh=True):
+@@ -217,7 +219,7 @@
+             self.source=self.queue.pop()
+             area=self.sampler.area=Area()
+             try:
+-                with area:
++                with gpu._suspend_capture_gc(),area:
+                     self.episodes=self.sampler.sample_batch(self.source,batch_size=self.cfg.pool_size,max_attempts=32)
+                     self.world=WorldBatch(self.episodes,self.net,self.cfg.batch_size)
+                 break
+--- a/code/fixed_sampler.py
++++ b/code/fixed_sampler.py
+@@ -24,13 +24,16 @@
+ 
+ 
+ class RecordedClip:
+-    def __init__(self, path, meta):
++    def __init__(self, path, meta, *, load_history=True):
+         self.meta = meta
+         with np.load(path, allow_pickle=False) as data:
+             self.positions = data["positions"]
+             self.velocities = data["velocities"]
+-            self.rhs = data["rhs_history"]
+-            self.rhs_positions = data["rhs_positions"]
++            # Re-randomized physics always starts cold. Live histories are
++            # carried by the solver and network, never read from these arrays.
++            if load_history:
++                self.rhs = data["rhs_history"]
++                self.rhs_positions = data["rhs_positions"]
+             self.pinned = data["pinned"]
+             self.rest = data["rest"]
+             self.targets = data["targets"] if "targets" in data else None
+@@ -184,7 +187,7 @@
+                     self.catalog.setdefault(meta["family"], {})[root / meta["file"]] = meta
+ 
+     def _load(self, source, path):
+-        return RecordedClip(path, self.catalog[source][path])
++        return RecordedClip(path, self.catalog[source][path],load_history=not self.online_physics)
+ 
+     def sample(self, source, *, max_attempts, options=None, order_rng=None, stratum=None, reference=None):
+         options = list(self.catalog.get(source, ()) if options is None else options)
+--- /dev/null
++++ b/code/soc_backend.py
+@@ -0,0 +1,41 @@
++"""Use the enjade native dual transition with the existing SOC force provider.
++
++The stock constructor compiles a second cloth force kernel for each shape.
++Here the SOC operator owns the full force and directly populates outputs.
++"""
++import torch
++from enjade.common import runtime as gpu
++from training import enjade_dual_training as dual
++
++class SOCBackend(dual.NativeDualTraining):
++    def __init__(self,owners,*,quadratic=False,energy_diagonal=False):
++        if quadratic or energy_diagonal:
++            raise ValueError("SOC operator supplies the frozen matrix and force")
++        self.quadratic=False
++        self.anchors=[]
++        self.trials=[]
++        self.soft_steps=[]
++        self.solver_steps=[]
++        self.outputs={}
++        self.force={}
++        self.flags={}
++        self.enabled=[]
++        self.refresh_calls={}
++        self.fused_contact_filter=False
++        self.energy_diagonals=[]
++        view=torch.from_dlpack
++        for o in owners:
++            w=o.integration
++            self.anchors.append(view(w.anchor).view(-1,3))
++            self.trials.append(view(w.trial).view(-1,3))
++            self.soft_steps.append(view(o.assembly.data.soft_result))
++            self.solver_steps.append(view(o.assembly.data.displacement).view(-1,3))
++            self.outputs[o]=torch.empty_like(self.trials[-1])
++            self.force[o]=lambda:None
++            self.refresh_calls[o]=o.contact.refresh_calls[1]
++            enabled=gpu.zeros((1,),dtype=gpu.int32,device=w.positions.device)
++            if dual._COMPILED_GATE is None:
++                dual._COMPILED_GATE=dual.cute.compile(dual._launch_gate,enabled.as_cute(0),
++                    dual.cutlass.Int32(1),dual.cutlass.Int64(0),dual.driver.CUstream(0))
++            self.flags[o]=((enabled,1,gpu.Stream()),(w.status[0,2:3],0,gpu.Stream()))
++            self.enabled.append(view(enabled).view(()))
+--- a/code/train.py
++++ b/code/train.py
+@@ -26,6 +26,9 @@
+     torch.cuda.set_per_process_memory_fraction((8 << 30) / torch.cuda.get_device_properties(device).total_memory)
+     torch.compiler.config.force_cudagraph_gc = False
+     network = runner.LearnedOptimizer(**asdict(cfg.network)).to(device).train()
++    if os.getenv("NEDO_FUSED_LN","1")=="1":
++        from training.triton_layer_norm import fuse_layer_norms
++        fuse_layer_norms(network)
+     optimizers = runner.build_optimizers(network, cfg.train)
+     output.mkdir(parents=True, exist_ok=True)
+     path = output / 'checkpoint.pt'
+@@ -86,5 +89,10 @@
+     parser.add_argument('output',type=Path)
+     parser.add_argument('--steps',type=int,default=500000)
+     args=parser.parse_args()
++    # Only long-lived imported modules are present; keep the per-pool collection
++    # focused on the short-lived graphs, solver worlds and tensor bindings.
++    import gc
++    gc.collect()
++    gc.freeze()
+     with fb.gpu.stream(fb.gpu.Stream(handle=torch.cuda.current_stream().cuda_stream)):
+         train(args.output,args.steps)

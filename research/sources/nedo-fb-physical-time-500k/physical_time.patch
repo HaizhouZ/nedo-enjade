@@ -1,0 +1,383 @@
+diff --git a/code/check_clock.py b/code/check_clock.py
+new file mode 100644
+--- /dev/null
++++ b/code/check_clock.py
+@@ -0,0 +1,35 @@
++"""CPU regression test of the same cold and continued motion clock used by CUDA graphs."""
++from types import SimpleNamespace as Item
++import numpy as np
++from motion_clock import at_time, next_target, available, consecutive_ends
++
++def test():
++    rng = np.random.default_rng(317)
++    q = rng.normal(size=(60,7,3)).astype(np.float32)
++    pin = np.array([0,1,0,1,1,0,1],dtype=bool)
++    targets = q[1:].copy()
++    untouched=targets.copy()
++    frames = np.r_[1:20,21:59]
++    clip = Item(positions=q,targets=targets,driven=pin,ends=consecutive_ends(frames,len(q)))
++    assert clip.ends[20]==0 and clip.ends[12]==20
++    checked=0
++    for hz in (32.154162692785206,60.,90.,120.,300.,393.414855,480.):
++        clip.src_hz=hz
++        for origin in (1,12,19,21,55):
++            for step in range(1,129):
++                t=origin+step*hz/300
++                end=20 if origin<20 else 59
++                assert available(clip,origin,step,300)==(t<=end)
++                if t>end:
++                    try:at_time(clip,origin,step,300)
++                    except ValueError:break
++                    raise AssertionError('extrapolated')
++                sample=Item(probe=Item(clip=clip,hz=300),check={'origin':origin,'frame':origin+step-2,'window_length':step-1})
++                pred=next_target(sample) if step>1 else at_time(clip,origin,step,300)
++                lo,hi=int(np.floor(t)),int(np.ceil(t))
++                ref=q[lo,pin].astype(float)*(1-(t-lo))+q[hi,pin].astype(float)*(t-lo)
++                np.testing.assert_allclose(pred[pin],ref,atol=5e-7,rtol=1e-6)
++                checked+=1
++    np.testing.assert_array_equal(untouched,targets)
++    print('PASS physical target timestamps',checked,'including slow/fast clips, empty intervals and end of motion')
++if __name__=='__main__':test()
+--- a/code/check_transitions.py
++++ b/code/check_transitions.py
+@@ -1,5 +1,6 @@
+ """Exercise compiled steps and two cached frame transitions per world without updating any weights."""
+ from dataclasses import asdict,replace
++import numpy as np
+ import fb, os, torch, math
+ from pathlib import Path
+ 
+@@ -19,8 +20,28 @@
+     net=fb.runner.LearnedOptimizer(**asdict(cfg.network)).cuda().train()
+     pool=fb.Pool(cfg,net,torch.device('cuda'),torch.Generator().manual_seed(cfg.seed))
+     w=pool.world
++    max_error=0.
++    def verify(s):
++        nonlocal max_error
++        pr=s.probe
++        clip=pr.clip
++        origin=s.check.get("origin",s.check["frame"])
++        k=s.check.get("window_length",1)
++        if k==1:
++            vv=torch.from_dlpack(pr.world.velocity).cpu().numpy().reshape(-1,3)
++            assert np.array_equal(vv[~clip.pinned],clip.velocities[origin,~clip.pinned])
++        if clip.targets is not None:
++            t=origin+k/(300.*clip.meta['dt'])
++            i=int(t); frac=t-i
++            pinned=clip.pinned
++            expected=(1-frac)*clip.positions[i,pinned].astype(float)+frac*clip.positions[i+1,pinned]
++            actual=torch.from_dlpack(pr.world.target).cpu().numpy().reshape(-1,3)[pinned]
++            err=float(abs(actual-expected).max())
++            assert err<2e-6,(err,origin,k,t)
++            max_error=max(max_error,err)
++    for s in pool.episodes:verify(s)
+     totals=[0,0];saw_warm=0;saw_cold=0
+-    for cycle in range(4):
++    for cycle in range(8):
+         for it in range(4):
+             ok,finite,_,_=w.run(list(range(8)))
+             assert finite and all(ok),(cycle,it,ok,finite)
+@@ -28,13 +49,14 @@
+         prevs=[w.predictors[o].velocity.clone() for o in w.owners]
+         assert all(w.commit(list(range(8))))
+         for j,s in enumerate(pool.episodes):
+-            s.can_continue=(cycle+j)%2==0
++            s.can_continue=(cycle+j)%2==0 if j>1 else True
+             s.horizon=128
+         pool.sampler.reseed(pool.episodes,w.stage,window=128,continuous=True)
+         cold=[i for i,s in enumerate(pool.episodes) if not s.check['continued']]
+         init=[(op.free.target.clone(),op.x.clone(),forces(op)) for op in w.local.contacts.values()]
+         w.prepare(list(range(8)),cold)
+         for j,o in enumerate(w.owners):
++            verify(pool.episodes[j])
+             pr=w.predictors[o]; op=w.local.contacts[o]
+             target,x,ff=init[j]
+             assert torch.equal(target,op.free.target) and torch.equal(x[op.n:],op.x[op.n:])
+@@ -54,6 +76,7 @@
+             for a,b in zip(ff,forces(op)):assert torch.equal(a,b)
+         print('cycle',cycle,'cold',cold,'warm forces mesh,plane',totals,flush=True)
+     assert saw_warm>=4 and saw_cold>=4 and totals[0]>0
++    print('max interpolation error (m)', max_error)
+     print('PASS warm',saw_warm,'cold',saw_cold,'graph',w.capture is not None,flush=True)
+ if __name__=='__main__':
+     with fb.gpu.stream(fb.gpu.Stream(handle=torch.cuda.current_stream().cuda_stream)):check()
+--- a/code/fixed_physics.py
++++ b/code/fixed_physics.py
+@@ -115,7 +115,7 @@
+             "sampling/motions_seen": len(self.seen),
+             "sampling/families_seen": len({k[0] for k in self.seen}),
+             "physics/randomized_fraction": sum(
+-                hasattr(s.probe.clip, "velocity_rate") for s in samples
++                getattr(s.probe.clip, "randomized", False) for s in samples
+             )
+             / len(samples),
+         }
+@@ -137,7 +137,7 @@
+         hz = 30.0 if u < .05 else 480.0 if u < .10 else factor(30,480)
+     hz = 300.0  # Keep the original RNG sequence for all non-dt draws.
+     gap = .0002 + .0008 * (ig + rng.random()) / count
+-    out.velocity_rate = hz / p.hz
++    out.randomized = True
+     out.materials = {}
+     first = None
+     for _, fixed, part in clip.fixed:
+--- a/code/fixed_sampler.py
++++ b/code/fixed_sampler.py
+@@ -12,6 +12,7 @@
+ 
+ from enjade import ClothCfg, PlaneCfg, SceneCfg, ShellMaterial, TriangleMeshCfg
+ from enjade.common import runtime as gpu
++from motion_clock import at_time, consecutive_ends, next_target, available
+ from transition_graph import reset_frame, reset_quadratic_frame
+ from fixed_physics import motion, perturb
+ from training.cloth_randomization import strata, refresh_window
+@@ -46,6 +47,10 @@
+             # DAT may limit driven motion. Skip both sides of any clipped transition.
+             error = np.max(np.abs(self.positions[1:, self.pinned] - self.targets[:, self.pinned]), axis=(1,2))
+             self.frames = self.frames[np.maximum(error[self.frames-1], error[self.frames]) <= 1e-5]
++        self.src_hz = float(meta['physics']['hz'])
++        self.ends = consecutive_ends(self.frames, len(self.positions))
++        nfree = int(np.count_nonzero(~self.pinned))
++        self.driven = slice(nfree, None) if self.pinned[nfree:].all() else self.pinned
+         self.materials = meta.get("materials")
+         self.meshes = []
+         self.fixed = []
+@@ -82,14 +87,11 @@
+         return SceneCfg(cloth=cloth, planes=planes, contact=contact)
+ 
+     def timestep(self, frame, dt):
+-        target = self.rest if self.targets is None else self.targets[frame]
+-        velocity = self.velocities[frame]
+-        if hasattr(self, "velocity_rate"):
+-            velocity = velocity * np.float32(self.velocity_rate)
+-        return self.positions[frame], velocity, target
++        target = at_time(self, frame, 1, 1. / dt)
++        return self.positions[frame], self.velocities[frame], target
+ 
+     def historical_seed(self, frame):
+-        if hasattr(self, "velocity_rate"):
++        if getattr(self, "randomized", False):
+             # Old forces are inconsistent with a changed constitutive law.
+             return np.zeros_like(self.rest), np.zeros_like(self.rest)
+         # Causal information only: the final recorded outer state from the
+@@ -142,7 +144,7 @@
+         sample.recorded_upload = _RecordedStateUpload(sample.probe)
+     clip = sample.probe.clip
+     if clip.targets is not None:
+-        sample.recorded_upload.target_only(clip.targets[frame])
++        sample.recorded_upload.target_only(next_target(sample))
+     owner = sample.owner
+     owner.integration.status[:, 2:].zero_()
+     # NeDO performs an extra post-step contact evaluation after finish_outer.
+@@ -218,6 +220,12 @@
+             physics = Physics(**clip.meta["physics"])
+             if self.online_physics:
+                 clip, physics = perturb(clip, physics, self.rng, stratum)
++            if clip.targets is not None and clip.src_hz > physics.hz:
++                # The first step can span more than one recorded interval.
++                clip.frames = clip.frames[clip.frames + clip.src_hz / physics.hz <= clip.ends[clip.frames] + 1e-9]
++                if not len(clip.frames):
++                    options.remove(path)
++                    continue
+             # A generated frame already passed the native contact policy. Check
+             # its new cold-start status without solving a PCG iteration.
+             material = ShellMaterial(thickness=physics.thickness, young=physics.young, density=physics.density,
+@@ -239,7 +247,7 @@
+                           "motion": motion(clip.meta), "physics": asdict(physics),
+                           "fb_scale": getattr(clip, "fb_scale", 100.0),
+                           "friction_pairs": getattr(clip, "friction_pairs", None),
+-                          "randomized": hasattr(clip, "velocity_rate"),
++                          "randomized": getattr(clip, "randomized", False),
+                           "materials": list(clip.materials.values()) if isinstance(clip.materials, dict) else clip.materials})
+             if accepted:
+                 sample = AcceptedSample(key, physics, check, probe)
+@@ -363,16 +371,17 @@
+             selected = {}
+             continuing = set()
+             for owner, sample in pending.items():
+-                frames = sample.probe.clip.frames
+-                frame = sample.check["frame"] + 1
+-                index = np.searchsorted(frames, frame)
+-                length = getattr(sample, "recorded_window_length", 1)
+-                consecutive = (attempt == 0 and length < getattr(sample,"horizon",window)
+-                               and index < len(frames) and frames[index] == frame)
+-                if not consecutive:
+-                    frame = self._frame(sample.probe.clip)
+-                if continuous and consecutive and getattr(sample, "can_continue", False):
++                clip = sample.probe.clip
++                origin = sample.check.get("origin", sample.check["frame"])
++                length = sample.check.get("window_length", 1)
++                consecutive = (attempt == 0 and continuous and getattr(sample, "can_continue", False)
++                               and length < getattr(sample, "horizon", window)
++                               and available(clip,origin,length+1,sample.probe.hz))
++                if consecutive:
+                     continuing.add(owner)
++                    frame = sample.check["frame"] + 1  # logical step, never an archive index
++                else:
++                    frame = self._frame(clip)
+                 selected[owner] = frame
+                 sample.recorded_window_length = length + 1 if owner in continuing else 1
+             stage(prepare)
+@@ -380,7 +389,8 @@
+             for owner, status in zip(tuple(pending), statuses, strict=True):
+                 sample, frame = pending[owner], selected[owner]
+                 accepted = status == 0
+-                check = {"frame": frame, "hz": sample.physics.hz, "status": status,
++                origin = sample.check.get("origin", sample.check["frame"]) if owner in continuing else frame
++                check = {"frame": frame, "origin": origin, "hz": sample.physics.hz, "status": status,
+                          "window_length": sample.recorded_window_length}
+                 if continuous:
+                     check["continued"] = owner in continuing
+diff --git a/code/motion_clock.py b/code/motion_clock.py
+new file mode 100644
+--- /dev/null
++++ b/code/motion_clock.py
+@@ -0,0 +1,43 @@
++"""Prescribed boundary coordinates at physical solver times, anchored to a cold frame."""
++import math
++import numpy as np
++
++def consecutive_ends(frames, size):
++    # Bound each cold start by the end of its contiguous usable source interval.
++    ends = np.zeros(size, dtype=np.int64)
++    if len(frames):
++        last = np.flatnonzero(np.r_[np.diff(frames) != 1, True])
++        ends[frames] = np.repeat(frames[last] + 1, np.diff(np.r_[-1, last]))
++    return ends
++
++def source_time(origin, step, src_hz, dst_hz):
++    # Compute from the original seed every time to avoid floating-point drift.
++    return origin + step * src_hz / dst_hz
++
++def at_time(clip, origin, step, hz):
++    if clip.targets is None:
++        return clip.rest
++    t = source_time(origin, step, clip.src_hz, hz)
++    if step < 1 or t > clip.ends[origin] + 1e-9:
++        raise ValueError(f"Requested boundary outside the valid motion window: {origin}, {t}")
++    near = round(t)
++    if abs(t - near) <= 1e-9:
++        return clip.targets[near-1]
++    i = math.floor(t)
++    # targets[i] is the endpoint of source transition i -> i+1.
++    target = clip.targets[i].copy()
++    pin = clip.driven
++    a = clip.positions[i, pin]
++    target[pin] = a + np.float32(t-i) * (target[pin] - a)
++    return target
++
++def next_target(sample):
++    check = sample.check
++    return at_time(sample.probe.clip, check.get('origin', check['frame']),
++                   check.get('window_length', 1) + 1, sample.probe.hz)
++
++def available(clip, origin, step, hz):
++    # Static scenes have no time-varying inputs after the seed. Keep the
++    # original consecutive-frame budget, including the held-out second step.
++    end = origin + step if clip.targets is None else source_time(origin, step, clip.src_hz, hz)
++    return end <= clip.ends[origin] + 1e-9
+--- a/code/pd_validate.py
++++ b/code/pd_validate.py
+@@ -5,6 +5,7 @@
+ import sys
+ from pathlib import Path
+ import fb
++from motion_clock import available, source_time
+ 
+ from training.clothtransformer_online import SampleExhausted
+ 
+@@ -39,7 +40,7 @@
+                 q,_,d,a,b,r=world.local.score(world,world.force())
+                 valid=bool(world.result[0].item()) and bool(torch.isfinite(q).all())
+                 row=dict(family=family,frame=frame,clip=str(sample.clip),
+-                         outer=outer,valid=valid,window_index=window_index)
++                         outer=outer,valid=valid,window_index=window_index,source_hz=probe.clip.src_hz,source_end=source_time(sample.check["frame"],window_index+1,probe.clip.src_hz,probe.hz) if probe.clip.targets is not None else None)
+                 if valid:
+                     row.update(merit=q.item(),force_rms_N=r.square().sum(-1).mean().sqrt().item(),
+                                soc_J=(a+b).item())
+@@ -50,13 +51,14 @@
+             return valid
+         frame=sample.check['frame']
+         ok=one_frame(frame,0,records)
+-        if ok and frame+1 in probe.clip.frames and world.commit([0])[0]:
++        if ok and available(probe.clip,frame,2,probe.hz) and world.commit([0])[0]:
+             sample.can_continue=True
+             from fixed_sampler import advance_recorded_frame
+             advance_recorded_frame(sample,frame+1)
+             if sample.recorded_upload.status.item()==0:
+                 world.prepare([0],[])
+-                one_frame(frame+1,1,warm_records)
++                if one_frame(frame+1,1,warm_records):
++                    warm_records[-1]['committed']=bool(world.commit([0])[0])
+             else:
+                 warm_records.append(dict(family=family,frame=frame+1,valid=False,
+                                          status=sample.recorded_upload.status.item()))
+@@ -69,6 +71,7 @@
+     result=dict(step=int(weights.stem.rsplit('_',1)[-1]) if weights.stem.startswith('weights_') else saved['step'],families=len(sampler.catalog),complete=len(complete),
+                 median_force_rms_N=float(fb.np.median([r['force_rms_N'] for r in complete])) if complete else None,
+                 records=records,warm_records=warm_records,warm_complete=len(warm),
++                warm_committed=sum(bool(r.get("committed")) for r in warm),
+                 warm_attempted=len(set(r['family'] for r in warm_records)),
+                 warm_median_force_rms_N=float(fb.np.median([r['force_rms_N'] for r in warm])) if warm else None,
+                 warm_median_net_N=float(fb.np.median([r['net_force_N'] for r in warm])) if warm else None)
+--- a/code/relay.py
++++ b/code/relay.py
+@@ -32,7 +32,10 @@
+                 for r in val['records']:
+                     if r.get('outer')==15 and r['valid']:
+                         nums[f"val/{r['family']}_r15_force_rms_N"]=r['force_rms_N']
+-                run.log({'val_update':val['step'],**nums});last['validation']=val['step']
++                for r in val['warm_records']:
++                    if r.get('outer')==15 and r['valid']:
++                        nums[f"val/{r['family']}_warm_r15_force_rms_N"]=r['force_rms_N']
++                run.log({'val_update' :val['step'],**nums});last['validation']=val['step']
+             for step in [500000,450000]:
+                 path=data/'rotation'/f'{step}.json'
+                 if path.exists() and step not in last['rotation']:
+--- a/code/train.py
++++ b/code/train.py
+@@ -13,7 +13,7 @@
+ from nedo.config import inference_weights, load_checkpoint, save_checkpoint
+ from nedo.train import runner
+ 
+-OBJECTIVE = 'enjade-frozen-schur-natural-post-soc-fb-v1-adaptive-warm'
++OBJECTIVE = 'enjade-frozen-schur-natural-post-soc-fb-v1-adaptive-warm-physical-time'
+ 
+ 
+ def train(output, steps):
+@@ -44,7 +44,7 @@
+         generator.set_state(payload['sampler_rng'])
+     else:
+         save_checkpoint(output/'initial.pt',dict(network=network.state_dict(), step=0))
+-    (output/'protocol.json').write_text(json.dumps(dict(objective=OBJECTIVE, config=cfg.to_dict(), enjade=dict(warmstart_mesh=True, warmstart_plane=True, hybrid_dat="auto", trial="adaptive", device_graph=True, seed_velocity="copy_current", dt=1/300, training_linesearch=False)),indent=2))
++    (output/'protocol.json').write_text(json.dumps(dict(objective=OBJECTIVE, config=cfg.to_dict(), enjade=dict(warmstart_mesh=True, warmstart_plane=True, hybrid_dat="auto", trial="adaptive", device_graph=True, seed_velocity="recorded_m_per_s", predictor_previous="copy_current", boundary_clock="linear_physical_time", dt=1/300, training_linesearch=False)),indent=2))
+     optim = runner.GraphedOptimizers(optimizers, network, device, batch_size)
+     pool = fb.Pool(cfg, network, device, generator, saved=state, step=start)
+     batch = fb.Batch(network)
+--- a/code/transition_graph.py
++++ b/code/transition_graph.py
+@@ -1,5 +1,6 @@
+ """Cache only device work. CPU draws, status, and current targets remain live."""
+ import torch
++from motion_clock import next_target
+ from enjade.common import runtime as gpu
+ from training.enjade_cloth_gradient import refresh_cloth_force
+ 
+@@ -23,7 +24,7 @@
+     assert not probe.quadratic and probe.cold_reseed
+     if continued:
+         assert sample.can_continue and frame==sample.check['frame']+1
+-        if clip.targets is not None:sample.recorded_upload.target_only(clip.targets[frame])
++        if clip.targets is not None:sample.recorded_upload.target_only(next_target(sample))
+     else:sample.recorded_upload(*clip.timestep(frame,1/probe.hz))
+     def reset():
+         if continued:h.previous.copy_(h.rows)
+@@ -46,7 +47,7 @@
+     if continued:
+         assert sample.can_continue and frame==sample.check['frame']+1
+         if clip.targets is not None:
+-            sample.recorded_upload.target_only(clip.targets[frame])
++            sample.recorded_upload.target_only(next_target(sample))
+     else:
+         sample.recorded_upload(*clip.timestep(frame,1/pr.hz))
+     def reset():

@@ -1,0 +1,9 @@
+# FB500 with the current presolve multiplier
+
+Run bash start.sh in this directory. The first full run is in train/. The launch uses the GPU guard, resumes checkpoint.pt with a cold world pool, and keeps the unmodified FB500 data split, randomization, optimizer and iteration budgets. The original run is in ../official_fb. The abandoned run in smoke_before_release hit the global memory cap when an older training job retained its allocations. It did not seed the full run.
+
+For a transition from trial x0 to x1, save the pre-step contact stencils, compliance, frame and multiplier. After native FB recovery, refresh and force evaluation, map the new multiplier into the old contact frame, preserving normal load and projecting tangential traction. On matching slots with identical keys and compatible normals add J0^T(F0(old) - F0(new)) to the stored previous gradient. Use the analogous correction on persistent plane contacts. Leave unmatched contributions unchanged. Native post-eval forces, solver state, scale and displacement history remain untouched. No Hessian assembly or additional data labels. The current force residual drives the custom backward pass directly, so loss is null by design. The prior gradient correction is not differentiated.
+
+Use fb.WorldBatch for inference. The checkpoint alone does not enable the physics-side history correction in a stock solver. The train.jsonl file records the correction RMS, trial force RMS, acceptance, descent frequency and parameter gradient norm. The first 10000-step checkpoint is tested with interim.sh. After training, evaluate.py uses the frozen sphere frame and panel.py uses held-out data across families for FB500 and the new model. This is not a measurement of full-trajectory rotation.
+
+Run verify.py with the environment in env.sh for archived GPU/FP64 agreement on mesh contacts. Run verify_plane.py cuda for the analytic plane test. Both require an idle GPU or the cooperative guard.

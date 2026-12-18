@@ -1,0 +1,71 @@
+from evaluate import *
+from sphere import z,q,v,x,n,zup,body
+from enjade import SimulationCfg
+import time
+out=Path('../long_fb')
+zz=np.load(out/'full.npz')
+for key in ['x','b','f']:assert np.array_equal(z[key],zz[key])
+bodies=zup(zz['body'])
+np.testing.assert_allclose(body,bodies[:len(body)],atol=1e-7)
+@torch.no_grad()
+def main():
+ tag=sys.argv[1];outer,inner,count=map(int,sys.argv[2:5])
+ fbmode=tag.startswith('fb')
+ cfg=SimulationCfg(dt=1/300,sweeps=1 if fbmode else outer)
+ cfg.solver.inner=inner;cfg.solver.linesearch=not fbmode and not tag.startswith('no');cfg.solver.hybrid_dat_coordinates='auto'
+ probe=Probe(clip,300,p.margin,gap=p.gap,fb_width=p.fb_width,material=ShellMaterial(thickness=th,young=E,density=400.,bending_modulus=D),stiffness=p.stiffness,friction=p.friction,check_assembly=False,hybrid_dat='auto',cold_reseed=False,quadratic=False,solver_cfg=cfg)
+ sim,w,o=probe.sim,probe.world,probe.owner
+ w.set_kinematics(q,v);w.set_targets(np.concatenate([x,bodies[1]]))
+ pos,vel,tar,status,diag=[torch.from_dlpack(y) for y in (w.position_data,w.velocity,w.target,o.integration.status,o.assembly.data.diagnostic)]
+ targets=torch.tensor(bodies,device='cuda')
+ traj=torch.empty((count,n,3),device='cuda');speed=torch.empty((count,4),device='cuda')
+ if fbmode:
+  net=LearnedOptimizer().cuda().eval()
+  net.load_state_dict(torch.load('../official_fb/train/weights_500000.pt',map_location='cpu',weights_only=True)['network'])
+  net.forward=torch.compile(net.forward,fullgraph=True,dynamic=False,options={'triton.cudagraphs':False})
+  s=AcceptedSample('sphere',p,{'frame':0},probe)
+  state=fb.WorldBatch([s],net,1)
+  valid=torch.ones((),device='cuda',dtype=torch.bool)
+  def start():
+   valid.fill_(True)
+   o.contact.history.previous.copy_(o.contact.history.rows)
+   o.begin_frame()
+   state.backend.evaluate_native(o,first=1)
+  def step():
+   state.step(False)
+   valid.logical_and_(state.result[0].bool())
+  def capture(fn):
+   g=torch.cuda.CUDAGraph()
+   with gpu._suspend_capture_gc(),torch.cuda.graph(g,stream=torch.cuda.current_stream()):fn()
+   return g
+ else:sim.enable_graph()
+ torch.cuda.synchronize()
+ times=[];error=None;sweeps=[]
+ for k in range(1,count+1):
+  pause_if_requested(torch.cuda.synchronize)
+  sweeps.append(outer)
+  t=time.perf_counter()
+  tar[n:].copy_(targets[k]);status[:,2:].zero_()
+  if fbmode:
+   if k==1:
+    start()
+    step();step()
+    g1=capture(start);g2=capture(step);g3=capture(o.commit_frame)
+   else:g1.replay()
+   for _ in range(outer-(2 if k==1 else 0)):g2.replay()
+   g3.replay()
+  else:sim.graph.replay()
+  torch.cuda.current_stream().synchronize()
+  times.append((time.perf_counter()-t)*1000)
+  traj[k-1].copy_(pos[:n])
+  speed[k-1]=torch.stack([vel[:n].square().sum(1).mean().sqrt(),vel[:n].norm(dim=1).max(),(pos[n:]-targets[k]).abs().max(),status[0,1].float()])
+  checks=[int(y) for y in status[0,:3].tolist()]
+  if checks[2] or diag.any().item() or (fbmode and not valid.item()) or not torch.isfinite(speed[k-1]).all().item() or speed[k-1,1].item()>100:
+   error=dict(frame=k,status=checks,diag=diag.tolist(),speed=speed[k-1].tolist(),valid=valid.item() if fbmode else True)
+   print('FAIL',str(error)[:400]);break
+  if k in (1,30,120) or k%150==0:print(tag,k,np.mean(times[1:] or times),speed[k-1].tolist(),pos[:n,2].min().item())
+ print('END',tag,k,np.mean(times[1:] or times))
+ np.savez(out/(tag+'.npz'),q=traj[:k].cpu().numpy(),stats=speed[:k].cpu().numpy(),ms=times,sweeps=sweeps,outer=outer,inner=inner,error=json.dumps(error))
+if __name__=='__main__':
+ stream=torch.cuda.Stream()
+ with torch.cuda.stream(stream),gpu.stream(gpu.Stream(handle=stream.cuda_stream)):main()

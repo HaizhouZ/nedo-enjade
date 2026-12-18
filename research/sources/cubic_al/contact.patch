@@ -1,0 +1,99 @@
+--- a/src/enjade/contact/response.py
++++ b/src/enjade/contact/response.py
+@@ -261,28 +261,19 @@
+ 
+ 
+ @cute.jit
++def cubic_al(depth, old):
++    a = cutlass.Float32(500000.0)
++    u = max(depth + cute.math.sqrt(max(old, cutlass.Float32(0.0)) / a), cutlass.Float32(0.0))
++    return a * u * u, 2.0 * a * u
++
++
++@cute.jit
+ def normal_response(depth, old, compliance, form, soft_width, inv_scale=0.01):
+-    normal_force = cutlass.Float32(0.0)
+-    normal_stiffness = cutlass.Float32(0.0)
++    f = cutlass.Float32(0.0)
++    k = cutlass.Float32(0.0)
+     if compliance > 0:
+-        row = cute.make_rmem_tensor(cute.make_layout((6,)), cutlass.Float32)
+-        rho = cutlass.Float32(inv_scale) * compliance
+-        shift = min(soft_width, rho * old)
+-        normal_complementarity(-depth + shift, old, compliance, form == 2, row, inv_scale)
+-        normal_force, normal_stiffness = row[0], row[1]
+-        if soft_width > 0.0:
+-            limit = soft_width / rho
+-            residual, a, d = row[2], row[3], row[5]
+-            remaining = residual - d * (limit - old) - a * (soft_width - shift)
+-            denominator = d
+-            if remaining < 0.0:
+-                denominator += a * rho
+-                residual += a * (shift - rho * old)
+-            else:
+-                residual -= a * (soft_width - shift)
+-            normal_force = old + residual / denominator
+-            normal_stiffness = a / denominator
+-    return normal_force, normal_stiffness
++        f, k = cubic_al(depth, old)
++    return f, k
+ 
+ 
+ @cute.jit
+--- a/src/enjade/contact/recovery.py
++++ b/src/enjade/contact/recovery.py
+@@ -9,7 +9,7 @@
+ from enjade.contact.views import contact_layout
+ from enjade.common.math import dot, sym_index
+ from enjade.common.views import local_arrays
+-from enjade.contact.response import fb_inverse, plane_mu, plane_width, plane_predictor, plane_boundary, affine_point_jacobian, projected_force, project_recovered_force
++from enjade.contact.response import cubic_al, normal_response, fb_inverse, plane_mu, plane_width, plane_predictor, plane_boundary, affine_point_jacobian, projected_force, project_recovered_force
+ from enjade.contact.geometry import mesh_witness, plane_witness
+ 
+ CONFIGS = ((0, False), (6, False), (6, True), (12, False), (12, True))
+@@ -50,9 +50,11 @@
+     for row in cutlass.range(block * 128 + cute.arch.thread_idx()[0], count, cute.arch.grid_dim()[0] * 128):
+         slot = cutlass.Int32(history_rows[w, row])
+         if slot >= 0:
+-            delta, force, normal, point, material, step = local_arrays(6)
++            delta, force, normal, point, material, step, witness, slip, prior = local_arrays(9)
+             for k in cutlass.range_constexpr(3):
+                 delta[k] = 0.0
++                witness[k] = 0.0
++                prior[k] = history_state[w, slot, k]
+                 normal[k] = history_state[w, slot, 4 + k]
+             for corner in cutlass.range_constexpr(4):
+                 v = (cutlass.Float32(inputs[w, slot, corner])).bitcast(cutlass.Int32)
+@@ -62,10 +64,21 @@
+                     _point_step(w, v, point, material, dofs, step, integers, soft, displacement, body_mode, body_trial, body_basis)
+                     weight = inputs[w, slot, 4 + corner]
+                     delta.store(delta.load() + step.load() * weight)
++                    witness.store(witness.load() + point.load() * weight)
+             for k in cutlass.range_constexpr(3):
+                 force[k] = inputs[w, slot, 8 + k]
+                 for j in cutlass.range_constexpr(3):
+                     force[k] -= inputs[w, slot, 11 + sym_index(k, j, 3)] * delta[j]
++            # Re-evaluate the shifted cubic at the full trial, once from the incoming multiplier.
++            witness.store(witness.load() + delta.load())
++            al_depth = history_data[w, 15, slot] - dot(normal, witness)
++            al_force, al_slope = cubic_al(al_depth, dot(normal, prior))
++            al_force *= history_state[w, slot, 7]
++            if integers[w, Field.contact_area_enabled] != 0:
++                al_force *= area_weight[w, slot]
++            correction = al_force - dot(normal, force)
++            for k in cutlass.range_constexpr(3):
++                force[k] += normal[k] * correction
+             if cute.size(predictor, mode=[1]) == 8:
+                 load = dot(normal, force)
+                 for k in cutlass.range_constexpr(3):
+@@ -128,6 +141,10 @@
+                     force[k] -= eta * ns * normal[k] + eta * nd * normal[k]
+                     for j in cutlass.range_constexpr(3):
+                         force[k] -= hessian[k, j] * step[j]
++                al_force, al_slope = normal_response(depth - nd, dot(normal, lam), area * plane_compliance[p, v, w], 0, 0.0)
++                correction = al_force - dot(normal, force)
++                for k in cutlass.range_constexpr(3):
++                    force[k] += normal[k] * correction
+                 if cute.size(plane_state, mode=[2]) == 12:
+                     for k in cutlass.range_constexpr(3):
+                         plane_state[p, v, 8+k, w] = force[k]

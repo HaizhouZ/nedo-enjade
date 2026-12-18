@@ -1,0 +1,77 @@
+import torch,numpy as np,json,sys
+from pathlib import Path
+from training.pair_contact import activate
+activate()
+from enjade.common import runtime as gpu
+from sphere import clip,p,th,E,D
+from enjade import ShellMaterial
+from training.scan_clothtransformer_collision import Probe
+from yielding import pause_if_requested
+from enjade.common.fields import Field
+import enjade
+assert Path(enjade.__file__).resolve().is_relative_to(Path('.enjade-training').resolve())
+from sphere import z,q,v,x,n,zup,body
+from enjade import SimulationCfg
+import time
+out=Path('rollout')
+zz=np.load('../long_fb/full.npz')
+for key in ['x','b','f']:assert np.array_equal(z[key],zz[key])
+bodies=zup(zz['body'])
+np.testing.assert_allclose(body,bodies[:len(body)],atol=1e-7)
+@torch.no_grad()
+def main():
+ tag=sys.argv[1];outer,inner,count=map(int,sys.argv[2:5])
+ fbmode=tag.startswith('fb')
+ settled=tag.endswith('_settled')
+ first=601 if settled else 1
+ cfg=SimulationCfg(dt=1/300,sweeps=1 if fbmode else outer)
+ cfg.solver.inner=inner;cfg.solver.linesearch=not fbmode and not tag.startswith('no');cfg.solver.hybrid_dat_coordinates='auto'
+ probe=Probe(clip,300,p.margin,gap=p.gap,fb_width=p.fb_width,material=ShellMaterial(thickness=th,young=E,density=400.,bending_modulus=D),stiffness=p.stiffness,friction=p.friction,check_assembly=False,hybrid_dat='auto',cold_reseed=False,quadratic=False,solver_cfg=cfg)
+ sim,w,o=probe.sim,probe.world,probe.owner
+ if settled:
+  seed=np.load(out/'settled.npz')
+  w.set_kinematics(seed['q'],seed['v'])
+ else:w.set_kinematics(q,v)
+ w.set_targets(np.concatenate([x,bodies[first]]))
+ pos,vel,tar,status,diag=[torch.from_dlpack(y) for y in (w.position_data,w.velocity,w.target,o.integration.status,o.assembly.data.diagnostic)]
+ targets=torch.tensor(bodies,device='cuda')
+ traj=torch.empty((count,n,3),device='cuda');speed=torch.empty((count,4),device='cuda')
+ from slip_diag import Meter
+ meter=Meter(o,count,outer)
+ trials=torch.empty_like(traj)
+ assert not fbmode
+ print('form',o.integration.integers[0,Field.contact_normal_form].item(),'inner',inner,'outer',outer,'LS',cfg.solver.linesearch,'mu',p.friction,flush=True)
+ sim.enable_graph()
+ torch.cuda.synchronize()
+ times=[];error=None;sweeps=[]
+ if settled:
+  meter.i.fill_(600*outer)
+  traj[:600].copy_(torch.as_tensor(np.load(out/'PCG5x8.npz')['q'][:600],device='cuda'))
+  trials[:600].copy_(torch.as_tensor(np.load(out/'PCG5x8.npz')['trial'][:600],device='cuda'))
+  speed[:600].zero_()
+  times=[float('nan')]*600;sweeps=[5]*600
+ for k in range(first,count+1):
+  pause_if_requested(torch.cuda.synchronize)
+  rounds=15 if tag=='fb30' and k<=600 else outer
+  if rounds!=outer:meter.i.fill_(k*outer-rounds)
+  sweeps.append(rounds)
+  t=time.perf_counter()
+  tar[n:].copy_(targets[k]);status[:,2:].zero_()
+  sim.graph.replay()
+  torch.cuda.current_stream().synchronize()
+  times.append((time.perf_counter()-t)*1000)
+  assert meter.i.item()==k*outer,(k,meter.i.item())
+  trials[k-1].copy_(meter.trial[:n])
+  traj[k-1].copy_(pos[:n])
+  if k==600 and tag=="PCG5x8":np.savez(out/"settled.npz",q=pos.cpu().numpy(),v=vel.cpu().numpy())
+  speed[k-1]=torch.stack([vel[:n].square().sum(1).mean().sqrt(),vel[:n].norm(dim=1).max(),(pos[n:]-targets[k]).abs().max(),status[0,1].float()])
+  checks=[int(y) for y in status[0,:3].tolist()]
+  if checks[2] or diag.any().item() or (fbmode and not valid.item()) or not torch.isfinite(speed[k-1]).all().item() or speed[k-1,1].item()>100:
+   error=dict(frame=k,status=checks,diag=diag.tolist(),speed=speed[k-1].tolist(),valid=valid.item() if fbmode else True)
+   print('FAIL',str(error)[:400]);break
+  if k in (first,30,120) or k%150==0:print(tag,k,np.mean(times[first:] or times),speed[k-1].tolist(),pos[:n,2].min().item())
+ print('END',tag,k,np.mean(times[first:] or times))
+ np.savez(out/(tag+'.npz'),mass=meter.mass.cpu().numpy(),trial=trials[:k].cpu().numpy(),metrics=meter.data[:k].cpu().numpy(),q=traj[:k].cpu().numpy(),stats=speed[:k].cpu().numpy(),ms=times,sweeps=sweeps,outer=outer,inner=inner,error=json.dumps(error))
+if __name__=='__main__':
+ stream=torch.cuda.Stream()
+ with torch.cuda.stream(stream),gpu.stream(gpu.Stream(handle=stream.cuda_stream)):main()

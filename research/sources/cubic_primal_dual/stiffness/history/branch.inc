@@ -1,0 +1,131 @@
+ from nedo.state import History
+ from nedo.nn.network import node_features
+ outdir=dest/'history'
+ be=state.backend
+ reset(605);step();step()
+ graph=torch.cuda.CUDAGraph()
+ with gpu._suspend_capture_gc(),torch.cuda.graph(graph,stream=torch.cuda.current_stream()):step()
+ chunks=[(arena.chunks[0].address,(16<<30)-area.left)]+[(v.address,requested[v.address]) for v in arena.scratch.values()]
+ print('snapshot MB',sum(size for _,size in chunks)/1e6,flush=True)
+ assert 2*sum(size for _,size in chunks)<torch.cuda.mem_get_info()[0]*.5
+ ext=[state.hist.last_gradient,state.hist.last_update,state.hist.log_scale,be.outputs[o],*be.enabled]
+ class Fork:
+  def __init__(self):
+   self.buf=[torch.empty(size,device='cuda',dtype=torch.uint8) for _,size in chunks]
+   self.ex=[torch.empty_like(v) for v in ext]
+  def copy(self,restore=False):
+   for (addr,size),buf in zip(chunks,self.buf):
+    dst,src=(addr,buf.data_ptr()) if restore else (buf.data_ptr(),addr)
+    gpu._cuda(arena.c.cudaMemcpyAsync,dst,src,size,arena.c.cudaMemcpyKind.cudaMemcpyDeviceToDevice,torch.cuda.current_stream().cuda_stream)
+   for v,s in zip(ext,self.ex):
+    (v if restore else s).copy_(s if restore else v)
+ early=Fork();now=Fork()
+ def get():
+  rows=view(h.rows)[0,:int(status[0,1])].long();rows=rows[rows>=0]
+  keys=view(h.keys)[0,:2].T[rows].long()
+  key=keys[:,0]*(2**32)+(keys[:,1]%(2**32))
+  assert len(key.unique())==len(key)
+  return rows,key,view(h.state)[0,rows].clone()
+ def rms(a):return float(a.double().norm()/n**.5)
+ def cos(a,b):return float(torch.nn.functional.cosine_similarity(a.double().flatten(),b.double().flatten(),dim=0))
+ def res():
+  free.force_only()
+  rows,_,lam=get()
+  pkt=view(o.assembly.contact_inputs)[0,rows]
+  ids=pkt[:,:4].contiguous().view(torch.int32).long();wt=pkt[:,4:8].double()
+  mask=(ids>=0)&(ids<n)&(wt!=0)
+  def scatter(f):
+   a=-free.r[:n].double()
+   a.index_add_(0,ids[mask],(wt[:,:,None]*f.double()[:,None])[mask])
+   return a
+  check=rms(scatter(pkt[:,8:11])-rhs)
+  assert check<2e-6,check
+  return rms(scatter(lam[:,:3]))
+ def features(g,gh,dh,s):
+  return node_features(gradient=g,history=History(gh,dh,s),pinned=state.mask)[0][:,:,3:6]
+ def validate():
+  assert not status[0,2].item() and not diag.any().item() and torch.isfinite(rhs).all()
+ def check(k,j):
+  early.copy()
+  rows0,keys0,st0=get()
+  xprev=trial.clone()
+  graph.replay()
+  validate()
+  now.copy()
+  rows1,keys1,st1=get()
+  xcur=trial.clone()
+  cur=-state.force().clone()
+  prev,du,scale=[v.clone() for v in ext[:3]]
+  assert rms(xcur[:n]-xprev[:n]-du[0])<2e-8
+  orig=res()
+  # All historical re-evaluations use step k-1 or k information only.
+  trial.copy_(xprev)
+  be.evaluate_native(o,first=0,refresh=False)
+  all_current=-state.force().clone()
+  early.copy(True)
+  assert torch.equal(trial,xprev) and torch.equal(prev,-state.force())
+  sk,ix=torch.sort(keys1)
+  loc=torch.searchsorted(sk,keys0).clamp_max(len(sk)-1)
+  pick=ix[loc]
+  common=(sk[loc]==keys0)&((st0[:,4:7]*st1[pick,4:7]).sum(-1)>.5)
+  # Keep old tangent, old normal direction, geometry and coefficients. Transport normal magnitude.
+  n0=st0[:,4:7]
+  n1=st1[pick,4:7]
+  p0=(st0[:,:3]*n0).sum(-1).clamp_min(0.)
+  p1=(st1[pick,:3]*n1).sum(-1).clamp_min(0.)
+  lam=view(h.state)[0]
+  lam[rows0[common],:3]=(st0[:,:3]+(p1-p0)[:,None]*n0)[common]
+  be.evaluate_native(o,first=0,refresh=False)
+  corrected=-state.force().clone()
+  pred=view(o.assembly.contact_inputs)[0,rows0,8:11].clone()
+  early.copy(True)
+  basep=view(o.assembly.contact_inputs)[0,rows0].clone()
+  dfn=((pred-basep[:,8:11])*n0).sum(-1)[:,None]*n0
+  ids=basep[:,:4].contiguous().view(torch.int32).long()
+  wt=basep[:,4:8]
+  good=(ids>=0)&(ids<n)&(wt!=0)&common[:,None]
+  normal=prev.clone()
+  normal[0].index_add_(0,ids[good],-(wt[:,:,None]*dfn[:,None])[good])
+  early.copy(True)
+  lam[rows0[common],:3]=st1[pick[common],:3]
+  be.evaluate_native(o,first=0,refresh=False)
+  both=-state.force().clone()
+  now.copy(True)
+  diff=corrected-prev
+  gen=torch.Generator(device='cuda').manual_seed(k*100+j)
+  perm=torch.randperm(n,generator=gen,device='cuda')
+  tests={'original':prev,'zero_g':prev*0,'normal':normal,'lambda':corrected,'vector':both,'current':all_current,'partial':prev+.25*diff,'reverse':prev-.25*diff,'opposite':prev-diff,'same_norm':corrected*(prev.norm()/corrected.norm()),'shuffle_full':prev+diff[:,perm],'shuffle':prev+.25*diff[:,perm],'repeat':prev}
+  basefeat=features(cur,prev,du,scale)
+  results=[]
+  for label,gh in tests.items():
+   now.copy(True)
+   assert torch.equal(trial,xcur) and torch.equal(cur,-state.force())
+   assert torch.equal(view(h.state)[0,rows1],st1)
+   state.hist.last_gradient.copy_(gh)
+   feat=features(cur,gh,du,scale)
+   graph.replay()
+   validate()
+   assert state.result[0].item()
+   d=state.hist.last_update.clone()
+   s=state.hist.log_scale.exp().clone()
+   if label=='original':
+    d0=d;s0=s
+   results.append(dict(frame=k,step=j,variant=label,prev=rms(prev),current=rms(cur),delta_gradient=rms(cur-prev),history_change=rms(gh-prev),feat_rel=rms(feat-basefeat)/rms(basefeat),applied_before=orig,dx=rms(d),dx_rel=rms(d-d0)/rms(d0),dx_cos=cos(d,d0),scale=(s/s0).mean().item(),rhs=rms(rhs),applied=res(),matched=common.sum().item(),count=len(rows0)))
+  now.copy(True)
+  graph.replay()
+  validate()
+  return results
+ end=int(os.getenv('END_FRAME','1200'))
+ results=[]
+ for k in range(615,end,20):
+  reset(k)
+  i=0
+  for j in [5,10,15]:
+   while i<j-2:graph.replay();i+=1
+   a=check(k,j);i+=2;results+=a
+  if k%100==15:print(k,[(r['variant'],round(r['rhs']*1e3,3),round(r['applied']*1e3,3)) for r in a],flush=True)
+ with open(outdir/(os.getenv('NAME','branches')+'.csv'),'w') as f:
+  wr=csv.DictWriter(f,fieldnames=list(results[0]));wr.writeheader();wr.writerows(results)
+if __name__=='__main__':
+ stream=torch.cuda.Stream()
+ with torch.cuda.stream(stream),gpu.stream(gpu.Stream(handle=stream.cuda_stream)):run(sys.argv[1])

@@ -1,0 +1,3 @@
+arm,last_a,last_b,count_a,count_b,r_identical,v_identical,q_identical,end_identical
+w96d1,762,762,1025169,1025155,True,True,True,True
+w128d1,742,742,1029581,1029577,True,True,True,True

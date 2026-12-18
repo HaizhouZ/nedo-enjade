@@ -1,5 +1,7 @@
 # NeDO-FB
 
+See the [research archive](research/README.md) for contact ablations, controller interventions, fixed-frame residuals, geometry checks and timing data.
+
 Use [the NeDO-FB training and evaluation guide](training/nedo_fb/README.md)
 for the current protocol, `nedo-fb-natural-linear-v1`. The single entry point is
 `python -m training.nedo_fb`. Older experiments in `train.py`, `training/fb`

@@ -1,0 +1,54 @@
+"""Observe actual per-example head gradients using a real randomized training batch, with weights held fixed."""
+from pathlib import Path
+import os,sys,csv,json
+import torch
+from dataclasses import replace
+home=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(home/'audit'))
+import fb
+from check import model
+from training.triton_layer_norm import fuse_layer_norms
+def run(name):
+ cfg=fb.load_train_config(Path(os.environ['O'])/'train.yaml')
+ cfg=replace(cfg,solver=replace(cfg.solver,initialization='adaptive'),train=replace(cfg.train,pool_size=8,batch_size=8))
+ gen=torch.Generator().manual_seed(cfg.seed)
+ torch.manual_seed(cfg.seed)
+ net=model(name).train()
+ fuse_layer_norms(net)
+ saved=torch.empty(8,3,device='cuda')
+ z=torch.empty_like(saved)
+ def watch(layer,inputs,out):
+    z.copy_(out.detach().reshape(8,3))
+    def backward(g):
+        saved.copy_(g.reshape(8,3))
+    out.register_hook(backward)
+ net.scale_head[-1].register_forward_hook(watch)
+ pool=fb.Pool(cfg,net,torch.device('cuda:0'),gen)
+ rows=[]
+ for ix in range(2):
+    if ix:pool.rotate()
+    w=pool.world
+    n=w.n
+    for j in range(1,11):
+        ids=torch.randperm(8,generator=gen).tolist()
+        before=torch.stack([w.local.contacts[o].rhs[:n].square().sum(-1).mean().sqrt() for o in w.owners])
+        old=w.hist.log_scale.clone().reshape(8,3)
+        saved.fill_(float('nan'))
+        valid,finite,_,_=w.run(ids,True)
+        assert finite and torch.isfinite(saved).all()
+        assert torch.allclose(net.scale_head[-1].bias.grad,saved.sum(0),atol=1e-5,rtol=1e-5)
+        dx=w.hist.last_update
+        for r,i in enumerate(ids):
+            o=w.owners[i];op=w.local.contacts[o]
+            g=w.local.frozen[o][1]+op.g[:n]
+            raw=(dx[i].double()*g.double()).sum(0)
+            prev=old[i]
+            factor=(w.hist.log_scale[i,0]-prev).exp()
+            grad=saved[r]
+            rms=op.rhs[:n].square().sum(-1).mean().sqrt()
+            rows.append(dict(model=name,source=pool.source,outer=j,sample=i,budget=pool.episodes[i].budget,valid=int(valid[r]),finite=int(finite),graph=int(w.capture is not None),before_N=float(before[i]),after_N=float(rms),max_step_mm=float(dx[i].norm(dim=-1).max()*1000),mult_max=float(factor.max()),soc_J=float(op.metric.sum()),raw_common=float(raw.sum()),grad_norm=float(grad.norm()),grad_x=float(grad[0]),grad_y=float(grad[1]),grad_z=float(grad[2]),batch_cos=float(torch.nn.functional.cosine_similarity(grad,net.scale_head[-1].bias.grad,dim=0))))
+        if not all(valid):break
+ with (home/'scale_audit'/name/'train.csv').open('w') as f:
+    wr=csv.DictWriter(f,fieldnames=rows[0].keys());wr.writeheader();wr.writerows(rows)
+ print(name,len(rows),max(rows,key=lambda r:r['after_N']))
+with fb.gpu.stream(fb.gpu.Stream(handle=torch.cuda.current_stream().cuda_stream)):run(sys.argv[1])

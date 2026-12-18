@@ -1,0 +1,18 @@
+import pandas as pd, numpy as np
+t=pd.read_csv('dir_sat.csv')
+bad=[745,805,825,845,855,1075,1095,1195]
+t['bad']=t.frame.isin(bad)
+x=t[t.arm=='base'].copy()
+x['absd']=x.d.abs();x['absC']=x.cd.abs();x['space']=x.sz-x.dz.abs()
+x['space_pct']=100*(1/x.absd-1)
+print(x[(x.bad)&(x.j==3)][['frame','id','sz','dz','u','d','slope','cd','pre','post','space_pct']].to_string(index=False))
+print(x[x.bad].groupby('j')[['absd','slope','absC','space_pct','frac99','satpower','pre99','post99','passnorm','topsat']].median().to_string())
+print(x[x.j==3].groupby('bad')[['absd','slope','absC','space_pct','frac99','satpower','pre99','post99','passnorm','topsat']].median().to_string())
+y=t[t.j==15].copy()
+y['tail']=y.R.where(y.bad);y['rest']=y.R.where(~y.bad)
+r=y.groupby('arm',sort=False).agg(n=('R','size'),median=('R','median'),p90=('R',lambda x:x.quantile(.9)),over=('R',lambda x:sum(x>100)),tail=('tail','median'),rest=('rest','median'))
+r['dz']=t[t.bad&(t.j==3)].groupby('arm').dz.median()
+r.to_csv('dir_summary.csv')
+print(r.round(3).to_string())
+print(y[y.bad].pivot(index='frame',columns='arm',values='R').round(2).to_string())
+print(x.maxerr.max())

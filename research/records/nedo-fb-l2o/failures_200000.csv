@@ -1,0 +1,36 @@
+test,model,source,outer
+rotation,static,615,13
+rotation,static,685,10
+rotation,static,705,8
+rotation,static,735,12
+rotation,static,755,11
+rotation,static,775,5
+rotation,static,785,7
+rotation,static,795,7
+rotation,static,805,5
+rotation,static,815,8
+rotation,static,825,7
+rotation,static,855,8
+rotation,static,885,15
+rotation,static,1015,7
+rotation,static,1025,10
+rotation,static,1045,8
+rotation,static,1055,6
+rotation,static,1075,6
+rotation,static,1085,9
+rotation,static,1095,5
+rotation,static,1105,5
+rotation,static,1115,4
+rotation,static,1125,11
+rotation,static,1135,11
+rotation,static,1145,15
+rotation,static,1155,8
+rotation,static,1165,7
+rotation,static,1185,7
+rotation,static,1195,8
+rotation,single,1055,14
+validation,static,"(317, 'moving_support_4_layers')",18
+validation,static,"(7421, 'human_vto')",1
+validation,single,"(7421, 'human_vto')",1
+validation,observed,"(7421, 'human_vto')",1
+validation,repeat,"(7421, 'human_vto')",1

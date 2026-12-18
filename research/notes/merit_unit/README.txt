@@ -1,0 +1,16 @@
+# FB merit retraining
+
+Start or resume with `bash start.sh`. Check the last records with `python status.py`.
+The training directory is train500. Only checkpoint.pt from this directory can resume this run.
+This run starts from seed 317 with no warm start. The previous experiment is preserved in ../merit_trial.
+
+The native forward step remains unchanged. The scalar for one correction is the change in shell, damping and inertia energy plus the local contact work defined in potential.py. Use generate.py to regenerate local_generated.py. The VJP combines native bulk forces with derivatives of local response, recovered force, tangential transport and post-eval compliance. Each native contact refresh supplies the vertex IDs, signed interpolation weights and normal. These remain fixed during the derivative of one correction. The trial coordinates and the trial-dependent bulk diagonal remain differentiable. No anchor or DAT tensor enters the reverse kernels. All valid contacts participate independently of DAT truncation. History is detached at correction boundaries. The shared trunk and both heads contribute to one parameter gradient per sample. Each nonzero gradient is normalized by its global L2 norm before averaging over valid samples. Zero gradients stay zero. The optimizer divides by its fixed batch size, so backward_unit compensates for this once. The raw VJP is unchanged until the per-sample reduction.
+
+The scalar total is not logged. contact_work is the contact term at the logged step. post_fb_rhs_rms_median is a window statistic for the native trial RHS. backprop_fraction counts contributing samples over the logging interval. mesh_rows counts the mesh rows in the logged update.
+
+The reference checks use real frame 900 snapshots from the previous FB500 replay. Run check.py 5 15 in the enjade Python environment for directional finite differences. Run bash checks.sh for compiled VJP comparisons. Final validation replays the fixed sphere and 27 held-out frames for 200 corrections against the previous FB500 weights. The legacy key chain denotes this run in the comparison scripts.
+
+
+Run `bash run verify_unit.py cuda` outside training to compare all parameter gradients with independent single-example backward passes. The test includes zero gradients, an invalid sample, and extreme gradient magnitudes. In train.jsonl, raw_sample_grad_max measures the largest unnormalized parameter gradient in the current batch. unit_sample_grad_max is the corresponding maximum after normalization. mean_grad_norm is the norm of the valid-sample mean and grad_norm measures the actual optimizer input after its internal division. Both should agree on successful updates and stay at or below one within floating-point tolerance.
+
+The interim results in eval_120000 compare chain (this run at 120k), matched (original FB at 120k) and frozen (original FB at 500k). Each model starts from the same trial state and runs up to 200 corrections. The table uses the intersection of valid frames for all three models at each reported iteration. The late statistic is computed per frame over iterations 151–200, then across complete paired frames. Training restarted from 120k after the interim evaluation. Records between 120k and 126600 before the restart are superseded. The original pre-evaluation logs are kept under archive.
